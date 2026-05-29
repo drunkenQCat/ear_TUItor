@@ -114,3 +114,43 @@ def note_freq_in_range(note_idx: int, octave: int = 4) -> float:
     """Get frequency for a note index (0-11) in given octave."""
     midi = (octave + 1) * 12 + note_idx
     return midi_to_freq(midi)
+
+
+# ──── Scale-specific reference progressions ────
+# Each entry: list of chords (semitone offsets from root) that establish
+# the scale's tonal character. All chord tones must belong to the scale.
+#
+# Verification (scale notes → chord tones):
+#   major:          [0,2,4,5,7,9,11]  → I-IV-V-I all notes in scale ✓
+#   lydian:         [0,2,4,6,7,9,11]  → IV♯ uses #4(6) ✓
+#   mixolydian:     [0,2,4,5,7,9,10]  → v uses ♭7(10) ✓
+#   natural_minor:  [0,2,3,5,7,8,10]  → i-iv-v-i all notes ✓
+#   dorian:         [0,2,3,5,7,9,10]  → IV uses 9 (major) ✓
+#   phrygian:       [0,1,3,5,7,8,10]  → iv uses 8 ✓
+#   harmonic_minor: [0,2,3,5,7,8,11]  → V uses 11 (major) ✓
+#   melodic_minor:  [0,2,3,5,7,9,11]  → IV uses 9, V uses 11 ✓
+#   pentatonic_maj: [0,2,4,7,9]       → power chords, no 3rds
+#   pentatonic_min: [0,3,5,7,10]      → sus2 voicings on v
+#   blues:          [0,3,5,6,7,10]    → power + ♭7 voicings
+
+SCALE_REFERENCES: dict[str, list[list[int]]] = {
+    # Standard triad progressions
+    'major':          [[0,4,7], [5,9,12], [7,11,14], [0,4,7]],
+    'lydian':         [[0,4,7], [2,6,9],  [7,11,14], [0,4,7]],
+    'mixolydian':     [[0,4,7], [5,9,12], [7,10,14], [0,4,7]],
+    'natural_minor':  [[0,3,7], [5,8,12], [7,10,14], [0,3,7]],
+    'dorian':         [[0,3,7], [5,9,12], [7,10,14], [0,3,7]],
+    'phrygian':       [[0,3,7], [7,10,15],[0,3,7]],
+    'harmonic_minor': [[0,3,7], [5,8,12], [7,11,14], [0,3,7]],
+    'melodic_minor':  [[0,3,7], [5,9,12], [7,11,14], [0,3,7]],
+    # Pentatonic / blues (power chords / sus voicings — limited note sets)
+    'pentatonic_maj': [[0,4,7], [0,7,16], [0,4,12], [0,4,7]],
+    'pentatonic_min': [[0,3,7], [7,12,19],[0,3,7]],
+    'blues':          [[0,7,10], [0,6,10],[7,12,17], [0,7,10]],
+}
+
+
+def scale_reference_frequencies(root_midi: int, scale_key: str) -> list[list[float]]:
+    """Get reference chord progression for a scale type."""
+    chords = SCALE_REFERENCES.get(scale_key, SCALE_REFERENCES['major'])
+    return [[midi_to_freq(root_midi + s) for s in chord] for chord in chords]

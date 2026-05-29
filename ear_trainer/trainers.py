@@ -103,6 +103,36 @@ def _play_ivvi_cadence() -> None:
     audio.play_chord_progression(chords_freqs, chord_duration=0.9, gap=0.08)
 
 
+# Scale type → label for its reference progression
+_SCALE_REF_LABELS = {
+    'major':          'I - IV - V - I',
+    'lydian':         'I - II - V - I (Lydian)',
+    'mixolydian':     'I - IV - v - I (Mixolydian)',
+    'natural_minor':  'i - iv - v - i',
+    'dorian':         'i - IV - v - i (Dorian)',
+    'phrygian':       'i - v - i (Phrygian)',
+    'harmonic_minor': 'i - iv - V - i',
+    'melodic_minor':  'i - IV - V - i',
+    'pentatonic_maj': 'I - I⁵ - I(maj) - I',
+    'pentatonic_min': 'i - v⁵ - i',
+    'blues':          'i⁷ - i♭⁷ - v⁷ - i⁷',
+}
+
+
+def _scale_ref_label(scale_key: str) -> str:
+    return _SCALE_REF_LABELS.get(scale_key, 'I - IV - V - I')
+
+
+def _make_scale_ref(scale_key: str, root: int):
+    """Create a scale-specific reference playback function."""
+    ref_chords = mt.scale_reference_frequencies(root, scale_key)
+
+    def play():
+        audio.play_chord_progression(ref_chords, chord_duration=0.9, gap=0.08)
+
+    return play
+
+
 # ──── Base class ────
 
 class BaseTrainer:
@@ -335,11 +365,13 @@ class ScaleTrainer(BaseTrainer):
         if direction == 'desc':
             freqs = list(reversed(freqs))
 
-        _replay.play_ref = _play_ivvi_cadence
+        # Reference matches the scale's own tonality
+        play_ref = _make_scale_ref(key, root)
+        _replay.play_ref = play_ref
         _replay.play_target = lambda: audio.play_sequence(freqs, duration=0.4, gap=0.06)
 
-        print("  [Reference: I - IV - V - I]")
-        _replay.play_ref()
+        print(f"  [Reference: {_scale_ref_label(key)}]")
+        play_ref()
         time.sleep(0.3)
 
         print(f"  [Playing scale ({'ascending' if direction == 'asc' else 'descending'})...]")
