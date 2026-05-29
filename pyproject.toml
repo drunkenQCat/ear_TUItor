@@ -1,0 +1,13 @@
+[project]
+name = "func-ear-trainer"
+version = "0.1.0"
+description = "A functional ear trainer CLI application"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.4.6",
+    "sounddevice>=0.5.5",
+]
+
+[project.scripts]
+ear-trainer = "ear_trainer.main:main"
