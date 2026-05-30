@@ -4,7 +4,7 @@ import sys
 import os
 
 # Windows ANSI color support
-os.system('')
+os.system("")
 
 from .trainers import (
     NoteTrainer,
@@ -18,13 +18,13 @@ from .trainers import (
 
 # ──── ANSI colors ────
 
-BOLD = '\033[1m'
-DIM = '\033[2m'
-GREEN = '\033[32m'
-YELLOW = '\033[33m'
-CYAN = '\033[36m'
-RED = '\033[31m'
-RESET = '\033[0m'
+BOLD = "\033[1m"
+DIM = "\033[2m"
+GREEN = "\033[32m"
+YELLOW = "\033[33m"
+CYAN = "\033[36m"
+RED = "\033[31m"
+RESET = "\033[0m"
 
 
 def banner() -> str:
@@ -64,9 +64,9 @@ def difficulty_menu() -> str:
     {YELLOW}2. Advanced{RESET} (more options, complex patterns)
 """)
     choice = input("  Choose difficulty [1]: ").strip()
-    if choice == '2':
-        return 'advanced'
-    return 'basic'
+    if choice == "2":
+        return "advanced"
+    return "basic"
 
 
 def interval_direction_menu() -> str:
@@ -77,11 +77,11 @@ def interval_direction_menu() -> str:
     3. Both directions
 """)
     choice = input("  Choose direction [1]: ").strip()
-    if choice == '2':
-        return 'descending'
-    if choice == '3':
-        return 'both'
-    return 'ascending'
+    if choice == "2":
+        return "descending"
+    if choice == "3":
+        return "both"
+    return "ascending"
 
 
 def run_trainer(trainer) -> None:
@@ -94,7 +94,7 @@ def run_trainer(trainer) -> None:
     2. Back to main menu
 """)
         choice = input("  Choose [2]: ").strip()
-        if choice == '1':
+        if choice == "1":
             trainer.correct = 0
             trainer.total = 0
             continue
@@ -108,6 +108,7 @@ def main() -> None:
     print("  Testing audio... ", end="", flush=True)
     try:
         from . import audio
+
         audio.play_tone(440.0, 0.2)
         print(f"{GREEN}OK ✓{RESET}")
     except Exception as e:
@@ -119,37 +120,37 @@ def main() -> None:
     while True:
         choice = main_menu()
 
-        if choice == 'q':
+        if choice == "q":
             print(f"\n  {DIM}👋 Goodbye! Keep practicing! 🎵{RESET}\n")
             break
 
-        if choice == '1':
+        if choice == "1":
             diff = difficulty_menu()
             t = NoteTrainer(diff)
             run_trainer(t)
 
-        elif choice == '2':
+        elif choice == "2":
             diff = difficulty_menu()
             t = IntervalTrainer(diff)
             t.set_direction(interval_direction_menu())
             run_trainer(t)
 
-        elif choice == '3':
+        elif choice == "3":
             diff = difficulty_menu()
             t = ChordTrainer(diff)
             run_trainer(t)
 
-        elif choice == '4':
+        elif choice == "4":
             diff = difficulty_menu()
             t = ScaleTrainer(diff)
             run_trainer(t)
 
-        elif choice == '5':
+        elif choice == "5":
             diff = difficulty_menu()
             t = MelodyTrainer(diff)
             run_trainer(t)
 
-        elif choice == '6':
+        elif choice == "6":
             diff = difficulty_menu()
             t = CadenceTrainer(diff)
             run_trainer(t)
@@ -158,5 +159,5 @@ def main() -> None:
             print(f"  {RED}Invalid choice. Please enter 1-6 or q.{RESET}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

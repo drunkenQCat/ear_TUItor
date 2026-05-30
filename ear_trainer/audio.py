@@ -2,15 +2,19 @@
 
 import numpy as np
 import sounddevice as sd
-import time
 
 SAMPLE_RATE = 44100
 REVERB_TAIL = 0.8
 
 
-def _adsr_envelope(duration: float, sr: int = SAMPLE_RATE,
-                   attack: float = 0.01, decay: float = 0.12,
-                   sustain_level: float = 0.65, release_ratio: float = 0.25) -> np.ndarray:
+def _adsr_envelope(
+    duration: float,
+    sr: int = SAMPLE_RATE,
+    attack: float = 0.01,
+    decay: float = 0.12,
+    sustain_level: float = 0.65,
+    release_ratio: float = 0.25,
+) -> np.ndarray:
     """Generate ADSR envelope. release_ratio is the fraction of duration used for release."""
     total = int(sr * duration)
     if total <= 0:
@@ -33,13 +37,13 @@ def _adsr_envelope(duration: float, sr: int = SAMPLE_RATE,
     env = np.empty(total)
 
     idx = 0
-    env[idx:idx + attack_samples] = np.linspace(0, 1, attack_samples)
+    env[idx : idx + attack_samples] = np.linspace(0, 1, attack_samples)
     idx += attack_samples
-    env[idx:idx + decay_samples] = np.linspace(1, sustain_level, decay_samples)
+    env[idx : idx + decay_samples] = np.linspace(1, sustain_level, decay_samples)
     idx += decay_samples
-    env[idx:idx + sustain_samples] = sustain_level
+    env[idx : idx + sustain_samples] = sustain_level
     idx += sustain_samples
-    env[idx:idx + release_samples] = np.linspace(sustain_level, 0, release_samples)
+    env[idx : idx + release_samples] = np.linspace(sustain_level, 0, release_samples)
 
     return env[:total]
 
@@ -52,9 +56,12 @@ def _triangle_wave(freq: float, duration: float, sr: int = SAMPLE_RATE) -> np.nd
     return 4 * np.abs(phase - 0.5) - 1
 
 
-def _generate_impulse_response(duration: float = 1.5, sr: int = SAMPLE_RATE,
-                               decay: float = 3.0,
-                               pre_delay_ms: float = 10) -> np.ndarray:
+def _generate_impulse_response(
+    duration: float = 1.5,
+    sr: int = SAMPLE_RATE,
+    decay: float = 3.0,
+    pre_delay_ms: float = 10,
+) -> np.ndarray:
     """Generate a synthetic impulse response via exponentially decaying noise."""
     n = int(sr * duration)
     rng = np.random.default_rng(42)
@@ -62,13 +69,13 @@ def _generate_impulse_response(duration: float = 1.5, sr: int = SAMPLE_RATE,
 
     t = np.linspace(0, duration, n, False)
     envelope = np.exp(-decay * t)
-    envelope[:int(sr * pre_delay_ms / 1000)] = 0
+    envelope[: int(sr * pre_delay_ms / 1000)] = 0
 
     ir = noise * envelope
     direct_idx = int(sr * pre_delay_ms / 1000)
     ir[direct_idx] = 1.0
 
-    ir /= np.sqrt(np.sum(ir ** 2) + 1e-10) * 0.5
+    ir /= np.sqrt(np.sum(ir**2) + 1e-10) * 0.5
     return ir
 
 
@@ -78,7 +85,7 @@ def _fft_convolve(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     fft_size = 1 << (n - 1).bit_length()
     fa = np.fft.rfft(a, fft_size)
     fb = np.fft.rfft(b, fft_size)
-    return np.fft.irfft(fa * fb, fft_size)[:len(a) + len(b) - 1]
+    return np.fft.irfft(fa * fb, fft_size)[: len(a) + len(b) - 1]
 
 
 _ir_cache: dict[str, np.ndarray] = {}
@@ -91,13 +98,17 @@ def _get_cached_ir(reverb_time: float, sr: int) -> np.ndarray:
     return _ir_cache[key]
 
 
-def _apply_reverb(audio: np.ndarray, sr: int = SAMPLE_RATE,
-                  reverb_time: float = 1.2, mix: float = 0.25) -> np.ndarray:
+def _apply_reverb(
+    audio: np.ndarray,
+    sr: int = SAMPLE_RATE,
+    reverb_time: float = 1.2,
+    mix: float = 0.25,
+) -> np.ndarray:
     """Convolution reverb. Returns full-length output (longer than input)."""
     ir = _get_cached_ir(reverb_time, sr)
     conv = _fft_convolve(audio, ir)
     dry_padded = np.zeros(len(conv))
-    dry_padded[:len(audio)] = audio
+    dry_padded[: len(audio)] = audio
     return dry_padded * (1.0 - mix) + conv * mix
 
 
@@ -111,7 +122,7 @@ def _piano_tone(freq: float, duration: float, sr: int = SAMPLE_RATE) -> np.ndarr
     wave += 0.12 * np.sin(2 * np.pi * freq * 4 * t)
     wave += 0.06 * np.sin(2 * np.pi * freq * 5 * t)
 
-    triangle = _triangle_wave(freq, duration, sr)[:len(wave)]
+    triangle = _triangle_wave(freq, duration, sr)[: len(wave)]
     wave += 0.15 * triangle
 
     envelope = _adsr_envelope(duration, sr)
@@ -120,7 +131,9 @@ def _piano_tone(freq: float, duration: float, sr: int = SAMPLE_RATE) -> np.ndarr
     return wave
 
 
-def _build_chord(freqs: list[float], duration: float, sr: int = SAMPLE_RATE) -> np.ndarray:
+def _build_chord(
+    freqs: list[float], duration: float, sr: int = SAMPLE_RATE
+) -> np.ndarray:
     """Build a multi-frequency chord buffer (no tail, no reverb)."""
     tone_len = int(sr * duration)
     combined = np.zeros(tone_len)
@@ -150,6 +163,7 @@ def _play_buffer(audio: np.ndarray, sr: int = SAMPLE_RATE) -> None:
 
 # ──── Public API ────
 
+
 def play_tone(frequency: float, duration: float = 0.6) -> None:
     tone = _piano_tone(frequency, duration)
     tone = _with_tail(tone)
@@ -158,10 +172,11 @@ def play_tone(frequency: float, duration: float = 0.6) -> None:
     _play_buffer(tone)
 
 
-def play_sequence(frequencies: list[float], duration: float = 0.5,
-                  gap: float = 0.1) -> None:
+def play_sequence(
+    frequencies: list[float], duration: float = 0.5, gap: float = 0.1
+) -> None:
     """Play a sequence of notes. Notes overlap with reverb tails naturally.
-    
+
     The entire sequence is rendered as a single buffer, then reverb is
     applied once. This is much faster than playing notes individually.
     """
@@ -176,7 +191,7 @@ def play_sequence(frequencies: list[float], duration: float = 0.5,
         offset = int(sr * step * i)
         tone = _piano_tone(freq, duration, sr)
         end = min(offset + len(tone), total_samples)
-        buf[offset:end] += tone[:end - offset]
+        buf[offset:end] += tone[: end - offset]
 
     buf = _apply_reverb(buf, sr)
     buf = _normalize(buf)
@@ -191,9 +206,9 @@ def play_chord(frequencies: list[float], duration: float = 1.2) -> None:
     _play_buffer(combined)
 
 
-def play_chord_progression(chords_freqs: list[list[float]],
-                           chord_duration: float = 0.8,
-                           gap: float = 0.08) -> None:
+def play_chord_progression(
+    chords_freqs: list[list[float]], chord_duration: float = 0.8, gap: float = 0.08
+) -> None:
     """Play a chord progression as a single buffer. Chords overlap with
     reverb tails naturally.
     """
@@ -207,7 +222,7 @@ def play_chord_progression(chords_freqs: list[list[float]],
         offset = int(sr * step * i)
         chord = _build_chord(freqs, chord_duration, sr)
         end = min(offset + len(chord), total_samples)
-        buf[offset:end] += chord[:end - offset]
+        buf[offset:end] += chord[: end - offset]
 
     buf = _apply_reverb(buf, sr)
     buf = _normalize(buf)

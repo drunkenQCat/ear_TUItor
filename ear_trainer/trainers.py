@@ -8,6 +8,7 @@ from . import audio, music_theory as mt
 
 # ──── Utility functions ────
 
+
 class _Replay:
     """Stores ref/target playback callbacks for the current round."""
 
@@ -17,13 +18,13 @@ class _Replay:
         self.correct_answer: str = ""
 
     def do(self, what: str) -> None:
-        if what == 'ref' and self.play_ref:
+        if what == "ref" and self.play_ref:
             print("  [Replaying reference...]")
             self.play_ref()
-        elif what == 'target' and self.play_target:
+        elif what == "target" and self.play_target:
             print("  [Replaying target...]")
             self.play_target()
-        elif what == 'both':
+        elif what == "both":
             if self.play_ref:
                 print("  [Replaying reference...]")
                 self.play_ref()
@@ -34,7 +35,7 @@ class _Replay:
 
     def replay_after_wrong(self) -> None:
         """Replay reference and target after wrong answer."""
-        print(f"\n  Let me play it again...")
+        print("\n  Let me play it again...")
         print(f"  The correct answer is: {self.correct_answer}")
         if self.play_ref:
             print("\n  [Reference]")
@@ -52,29 +53,33 @@ def _get_choice(max_choice: int) -> int:
     """Get a numbered choice. Supports r=replay, q=quit."""
     while True:
         try:
-            raw = input(f"\n  Your answer (1-{max_choice}, r=replay, q=quit): ").strip().lower()
-            if raw == 'q':
+            raw = (
+                input(f"\n  Your answer (1-{max_choice}, r=replay, q=quit): ")
+                .strip()
+                .lower()
+            )
+            if raw == "q":
                 return -1
-            if raw == 'r':
-                print(f"    1. Reference only")
-                print(f"    2. Target only")
-                print(f"    3. Both")
-                sub = input(f"  Replay what? (1-3): ").strip()
-                if sub == '1':
-                    _replay.do('ref')
-                elif sub == '2':
-                    _replay.do('target')
-                elif sub == '3':
-                    _replay.do('both')
+            if raw == "r":
+                print("    1. Reference only")
+                print("    2. Target only")
+                print("    3. Both")
+                sub = input("  Replay what? (1-3): ").strip()
+                if sub == "1":
+                    _replay.do("ref")
+                elif sub == "2":
+                    _replay.do("target")
+                elif sub == "3":
+                    _replay.do("both")
                 else:
-                    _replay.do('both')
+                    _replay.do("both")
                 continue
             val = int(raw)
             if 1 <= val <= max_choice:
                 return val
             print(f"  Please enter a number between 1 and {max_choice}.")
         except ValueError:
-            print(f"  Please enter a valid number, 'r' to replay, or 'q' to quit.")
+            print("  Please enter a valid number, 'r' to replay, or 'q' to quit.")
 
 
 def _ask_rounds(default: int = 10) -> int:
@@ -93,47 +98,47 @@ def _show_summary(correct: int, total: int) -> None:
     """Show session summary."""
     acc = correct / total * 100 if total > 0 else 0
     print("\n  " + "═" * 40)
-    print(f"  Session Summary")
-    print(f"  ══════════════════════════════════════")
+    print("  Session Summary")
+    print("  ══════════════════════════════════════")
     print(f"  Total questions : {total}")
     print(f"  Correct answers : {correct}")
     print(f"  Accuracy        : {acc:.1f}%")
     if acc >= 90:
-        print(f"  Rating          : ★★★ Excellent!")
+        print("  Rating          : ★★★ Excellent!")
     elif acc >= 70:
-        print(f"  Rating          : ★★☆ Good")
+        print("  Rating          : ★★☆ Good")
     elif acc >= 50:
-        print(f"  Rating          : ★☆☆ Keep practicing")
+        print("  Rating          : ★☆☆ Keep practicing")
     else:
-        print(f"  Rating          : ☆☆☆ Don't give up!")
-    print(f"  ══════════════════════════════════════")
+        print("  Rating          : ☆☆☆ Don't give up!")
+    print("  ══════════════════════════════════════")
 
 
 def _play_ivvi_cadence() -> None:
     """Play I-IV-V-I block chords as the tonal reference."""
     root = 60  # C4
-    chords_freqs = mt.cadence_frequencies(root, 'I-IV-V-I')
+    chords_freqs = mt.cadence_frequencies(root, "I-IV-V-I")
     audio.play_chord_progression(chords_freqs, chord_duration=0.9, gap=0.08)
 
 
 # Scale type → label for its reference progression
 _SCALE_REF_LABELS = {
-    'major':          'I - IV - V - I',
-    'lydian':         'I - II - V - I (Lydian)',
-    'mixolydian':     'I - IV - v - I (Mixolydian)',
-    'natural_minor':  'i - iv - v - i',
-    'dorian':         'i - IV - v - i (Dorian)',
-    'phrygian':       'i - v - i (Phrygian)',
-    'harmonic_minor': 'i - iv - V - i',
-    'melodic_minor':  'i - IV - V - i',
-    'pentatonic_maj': 'I - I⁵ - I(maj) - I',
-    'pentatonic_min': 'i - v⁵ - i',
-    'blues':          'i⁷ - i♭⁷ - v⁷ - i⁷',
+    "major": "I - IV - V - I",
+    "lydian": "I - II - V - I (Lydian)",
+    "mixolydian": "I - IV - v - I (Mixolydian)",
+    "natural_minor": "i - iv - v - i",
+    "dorian": "i - IV - v - i (Dorian)",
+    "phrygian": "i - v - i (Phrygian)",
+    "harmonic_minor": "i - iv - V - i",
+    "melodic_minor": "i - IV - V - i",
+    "pentatonic_maj": "I - I⁵ - I(maj) - I",
+    "pentatonic_min": "i - v⁵ - i",
+    "blues": "i⁷ - i♭⁷ - v⁷ - i⁷",
 }
 
 
 def _scale_ref_label(scale_key: str) -> str:
-    return _SCALE_REF_LABELS.get(scale_key, 'I - IV - V - I')
+    return _SCALE_REF_LABELS.get(scale_key, "I - IV - V - I")
 
 
 def _make_scale_ref(scale_key: str, root: int):
@@ -147,6 +152,7 @@ def _make_scale_ref(scale_key: str, root: int):
 
 
 # ──── Base class ────
+
 
 class BaseTrainer:
     """Base class for all training modes."""
@@ -167,15 +173,16 @@ class BaseTrainer:
 
 # ──── Training modes ────
 
+
 class NoteTrainer(BaseTrainer):
     """Identify individual notes from the C major scale (C D E F G A B)."""
 
     C_MAJOR_NOTES = [0, 2, 4, 5, 7, 9, 11]
-    NOTE_LABELS = ['C', 'D', 'E', 'F', 'G', 'A', 'B']
+    NOTE_LABELS = ["C", "D", "E", "F", "G", "A", "B"]
 
-    def __init__(self, difficulty: str = 'basic'):
-        super().__init__('Note Identification')
-        if difficulty == 'basic':
+    def __init__(self, difficulty: str = "basic"):
+        super().__init__("Note Identification")
+        if difficulty == "basic":
             self.notes = self.C_MAJOR_NOTES
             self.labels = self.NOTE_LABELS
         else:
@@ -196,13 +203,13 @@ class NoteTrainer(BaseTrainer):
         print("  [Now playing target note...]")
         _replay.play_target()
 
-        print(f"\n  Which note was it?")
+        print("\n  Which note was it?")
         for i, label in enumerate(self.labels):
             print(f"    {i + 1}. {label}")
 
         choice = _get_choice(len(self.labels))
         correct_idx = self.notes.index(note_idx) if note_idx in self.notes else -1
-        actual = self.labels[correct_idx] if correct_idx >= 0 else '?'
+        actual = self.labels[correct_idx] if correct_idx >= 0 else "?"
         _replay.correct_answer = actual
 
         if choice == correct_idx + 1:
@@ -232,27 +239,27 @@ class NoteTrainer(BaseTrainer):
 class IntervalTrainer(BaseTrainer):
     """Identify musical intervals."""
 
-    def __init__(self, difficulty: str = 'basic'):
-        super().__init__('Interval Training')
-        if difficulty == 'basic':
+    def __init__(self, difficulty: str = "basic"):
+        super().__init__("Interval Training")
+        if difficulty == "basic":
             self.interval_keys = mt.BASIC_INTERVALS
         else:
             self.interval_keys = mt.ALL_INTERVALS
-        self.direction = 'ascending'
+        self.direction = "ascending"
 
     def set_direction(self, d: str) -> None:
         self.direction = d
 
     def _ask_one(self) -> bool:
         key = random.choice(self.interval_keys)
-        semitones = mt.INTERVALS[key]['semitones']
-        name = mt.INTERVALS[key]['name']
+        semitones = mt.INTERVALS[key]["semitones"]
+        name = mt.INTERVALS[key]["name"]
 
         root = random.randint(48, 65)
 
-        if self.direction == 'descending':
+        if self.direction == "descending":
             freqs = [mt.midi_to_freq(root), mt.midi_to_freq(root - semitones)]
-        elif self.direction == 'both' and random.random() > 0.5:
+        elif self.direction == "both" and random.random() > 0.5:
             freqs = [mt.midi_to_freq(root), mt.midi_to_freq(root - semitones)]
         else:
             freqs = [mt.midi_to_freq(root), mt.midi_to_freq(root + semitones)]
@@ -272,7 +279,7 @@ class IntervalTrainer(BaseTrainer):
             options[0] = key
         random.shuffle(options)
 
-        print(f"\n  Which interval was played?")
+        print("\n  Which interval was played?")
         for i, k in enumerate(options):
             print(f"    {i + 1}. {mt.INTERVALS[k]['name']}")
 
@@ -290,7 +297,9 @@ class IntervalTrainer(BaseTrainer):
     def run(self) -> None:
         rounds = _ask_rounds()
         print(f"\n  Starting {self.name} — {rounds} rounds")
-        print(f"  Intervals: {', '.join(mt.INTERVALS[k]['name'] for k in self.interval_keys)}")
+        print(
+            f"  Intervals: {', '.join(mt.INTERVALS[k]['name'] for k in self.interval_keys)}"
+        )
         print("  " + "─" * 40)
 
         for i in range(rounds):
@@ -307,16 +316,16 @@ class IntervalTrainer(BaseTrainer):
 class ChordTrainer(BaseTrainer):
     """Identify chord types."""
 
-    def __init__(self, difficulty: str = 'basic'):
-        super().__init__('Chord Training')
-        if difficulty == 'basic':
+    def __init__(self, difficulty: str = "basic"):
+        super().__init__("Chord Training")
+        if difficulty == "basic":
             self.chord_keys = mt.BASIC_CHORDS
         else:
             self.chord_keys = mt.ALL_CHORDS
 
     def _ask_one(self) -> bool:
         key = random.choice(self.chord_keys)
-        name = mt.CHORDS[key]['name']
+        name = mt.CHORDS[key]["name"]
         root = random.randint(48, 60)
         freqs = mt.chord_frequencies(root, key)
 
@@ -335,7 +344,7 @@ class ChordTrainer(BaseTrainer):
             options[0] = key
         random.shuffle(options)
 
-        print(f"\n  Which chord type was played?")
+        print("\n  Which chord type was played?")
         for i, k in enumerate(options):
             print(f"    {i + 1}. {mt.CHORDS[k]['name']}")
 
@@ -370,21 +379,21 @@ class ChordTrainer(BaseTrainer):
 class ScaleTrainer(BaseTrainer):
     """Identify scale types."""
 
-    def __init__(self, difficulty: str = 'basic'):
-        super().__init__('Scale Training')
-        if difficulty == 'basic':
+    def __init__(self, difficulty: str = "basic"):
+        super().__init__("Scale Training")
+        if difficulty == "basic":
             self.scale_keys = mt.BASIC_SCALES
         else:
             self.scale_keys = mt.ALL_SCALES
 
     def _ask_one(self) -> bool:
         key = random.choice(self.scale_keys)
-        name = mt.SCALES[key]['name']
+        name = mt.SCALES[key]["name"]
         root = random.randint(48, 57)
         freqs = mt.scale_frequencies(root, key)
 
-        direction = random.choice(['asc', 'desc'])
-        if direction == 'desc':
+        direction = random.choice(["asc", "desc"])
+        if direction == "desc":
             freqs = list(reversed(freqs))
 
         # Reference matches the scale's own tonality
@@ -396,7 +405,9 @@ class ScaleTrainer(BaseTrainer):
         play_ref()
         time.sleep(0.3)
 
-        print(f"  [Playing scale ({'ascending' if direction == 'asc' else 'descending'})...]")
+        print(
+            f"  [Playing scale ({'ascending' if direction == 'asc' else 'descending'})...]"
+        )
         _replay.play_target()
 
         options = random.sample(self.scale_keys, min(4, len(self.scale_keys)))
@@ -404,7 +415,7 @@ class ScaleTrainer(BaseTrainer):
             options[0] = key
         random.shuffle(options)
 
-        print(f"\n  Which scale was played?")
+        print("\n  Which scale was played?")
         for i, k in enumerate(options):
             print(f"    {i + 1}. {mt.SCALES[k]['name']}")
 
@@ -440,31 +451,31 @@ class MelodyTrainer(BaseTrainer):
     """Identify melodic direction of a 3-note sequence."""
 
     PATTERNS = {
-        'up-up':       (1, 1),
-        'up-down':     (1, -1),
-        'down-up':     (-1, 1),
-        'down-down':   (-1, -1),
-        'up-same':     (1, 0),
-        'down-same':   (-1, 0),
-        'same-up':     (0, 1),
-        'same-down':   (0, -1),
+        "up-up": (1, 1),
+        "up-down": (1, -1),
+        "down-up": (-1, 1),
+        "down-down": (-1, -1),
+        "up-same": (1, 0),
+        "down-same": (-1, 0),
+        "same-up": (0, 1),
+        "same-down": (0, -1),
     }
 
     PATTERN_LABELS = {
-        'up-up':     '↑ ↑  (up, up)',
-        'up-down':   '↑ ↓  (up, down)',
-        'down-up':   '↓ ↑  (down, up)',
-        'down-down': '↓ ↓  (down, down)',
-        'up-same':   '↑ →  (up, same)',
-        'down-same': '↓ →  (down, same)',
-        'same-up':   '→ ↑  (same, up)',
-        'same-down': '→ ↓  (same, down)',
+        "up-up": "↑ ↑  (up, up)",
+        "up-down": "↑ ↓  (up, down)",
+        "down-up": "↓ ↑  (down, up)",
+        "down-down": "↓ ↓  (down, down)",
+        "up-same": "↑ →  (up, same)",
+        "down-same": "↓ →  (down, same)",
+        "same-up": "→ ↑  (same, up)",
+        "same-down": "→ ↓  (same, down)",
     }
 
-    def __init__(self, difficulty: str = 'basic'):
-        super().__init__('Melodic Direction')
-        if difficulty == 'basic':
-            self.pattern_keys = ['up-up', 'up-down', 'down-up', 'down-down']
+    def __init__(self, difficulty: str = "basic"):
+        super().__init__("Melodic Direction")
+        if difficulty == "basic":
+            self.pattern_keys = ["up-up", "up-down", "down-up", "down-down"]
         else:
             self.pattern_keys = list(self.PATTERNS.keys())
 
@@ -497,7 +508,7 @@ class MelodyTrainer(BaseTrainer):
             options[0] = key
         random.shuffle(options)
 
-        print(f"\n  What was the melodic direction?")
+        print("\n  What was the melodic direction?")
         for i, k in enumerate(options):
             print(f"    {i + 1}. {self.PATTERN_LABELS[k]}")
 
@@ -531,9 +542,9 @@ class MelodyTrainer(BaseTrainer):
 class CadenceTrainer(BaseTrainer):
     """Identify chord progressions (cadences) in C major."""
 
-    def __init__(self, difficulty: str = 'basic'):
-        super().__init__('Cadence Training')
-        if difficulty == 'basic':
+    def __init__(self, difficulty: str = "basic"):
+        super().__init__("Cadence Training")
+        if difficulty == "basic":
             self.cadence_keys = mt.BASIC_CADENCES
         else:
             self.cadence_keys = mt.ALL_CADENCES
@@ -546,13 +557,14 @@ class CadenceTrainer(BaseTrainer):
 
         _replay.play_ref = _play_ivvi_cadence
         _replay.play_target = lambda: audio.play_chord_progression(
-            chords_freqs, chord_duration=0.9, gap=0.1)
+            chords_freqs, chord_duration=0.9, gap=0.1
+        )
 
         print("  [Reference: I - IV - V - I]")
         _replay.play_ref()
         time.sleep(0.3)
 
-        print(f"  [Playing chord progression...]")
+        print("  [Playing chord progression...]")
         _replay.play_target()
 
         options = random.sample(self.cadence_keys, min(4, len(self.cadence_keys)))
@@ -560,7 +572,7 @@ class CadenceTrainer(BaseTrainer):
             options[0] = key
         random.shuffle(options)
 
-        print(f"\n  Which progression was played?")
+        print("\n  Which progression was played?")
         for i, k in enumerate(options):
             print(f"    {i + 1}. {k}")
 
