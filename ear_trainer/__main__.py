@@ -7,11 +7,11 @@ def main():
     """Run ear trainer - TUI by default, --cli for CLI mode."""
     if "--cli" in sys.argv:
         # CLI mode
-        from .main import main as cli_main
+        from ear_trainer.main import main as cli_main
         cli_main()
     else:
         # TUI mode
-        from .app.app import EarTrainerApp
+        from ear_trainer.app.app import EarTrainerApp
         app = EarTrainerApp()
         app.run()
 
