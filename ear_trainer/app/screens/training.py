@@ -44,6 +44,7 @@ class TrainingScreen(Screen):
         self.current_question: Question | None = None
         self.answered = False
         self._replay_mode = False
+        self._comparison_mode = False  # After wrong answer, Enter plays note instead of submitting
         self._status_text = ""
 
     def compose(self) -> ComposeResult:
@@ -81,6 +82,7 @@ class TrainingScreen(Screen):
         self.current_round += 1
         self.answered = False
         self._replay_mode = False
+        self._comparison_mode = False
 
         if self.current_round > self.total_rounds:
             self._show_summary()
@@ -146,25 +148,51 @@ class TrainingScreen(Screen):
         if result.is_correct:
             self._set_status("[bold green]✓ Correct![/]")
             self.score_bar.update_score(result.correct, result.total, True)
-            # Auto-advance after delay
-            self.set_timer(1.5, self._next_round)
+            # Play resolution melody if available
+            if self.current_question.play_resolution:
+                self._play_resolution_then_advance()
+            else:
+                # Auto-advance after delay
+                self.set_timer(1.5, self._next_round)
         else:
             self._set_status(
                 f"[bold red]✗ Incorrect![/]  The answer was: "
                 f"[bold]{self.current_question.correct_answer}[/]"
             )
             self.score_bar.update_score(result.correct, result.total, False)
-            # Replay ref+target, then wait for user
+            # Play resolution, ref+target, then enter comparison mode
             self._replay_wrong()
+
+    @work(thread=True, exclusive=True, group="audio")
+    def _play_resolution_then_advance(self) -> None:
+        """Play resolution melody after correct answer, then auto-advance."""
+        if self.current_question and self.current_question.play_resolution:
+            self.current_question.play_resolution()
+        # Schedule timer on main thread
+        self.app.call_from_thread(lambda: self.set_timer(1.0, self._next_round))
 
     @work(thread=True, exclusive=True, group="audio")
     def _replay_wrong(self) -> None:
         if self.current_question:
             time.sleep(0.5)
+            # Play resolution melody first (if available)
+            if self.current_question.play_resolution:
+                self.current_question.play_resolution()
+                time.sleep(0.3)
+            # Then play reference and target
             self.current_question.play_ref()
             time.sleep(0.3)
             self.current_question.play_target()
-            self.app.call_from_thread(self._show_next_hint)
+            # Enter comparison mode
+            self.app.call_from_thread(self._enter_comparison_mode)
+
+    def _enter_comparison_mode(self) -> None:
+        """Enter comparison mode after wrong answer."""
+        self._comparison_mode = True
+        self._set_status(
+            f"{self._status_text}\n"
+            f"  [bold]Comparison mode[/]: j/k navigate, Enter plays note, n for next round"
+        )
 
     def _show_next_hint(self) -> None:
         self._set_status(
@@ -196,6 +224,10 @@ class TrainingScreen(Screen):
 
     def action_confirm_selection(self) -> None:
         """Submit the currently highlighted RadioSet option via Enter."""
+        if self._comparison_mode and self.answered:
+            # In comparison mode, play the note at the current selection
+            self._play_option_at_focus()
+            return
         if self.answered:
             self._next_round()
             return
@@ -220,6 +252,28 @@ class TrainingScreen(Screen):
                     return
             if radio_set.pressed_index is not None:
                 self._submit_answer(radio_set.pressed_index + 1)
+
+    def _play_option_at_focus(self) -> None:
+        """Play the audio for the currently focused option (comparison mode)."""
+        focused = self.focused
+        idx = None
+        if isinstance(focused, RadioButton):
+            radio_set = self.query_one("#answer-options", RadioSet)
+            buttons = list(radio_set.query(RadioButton))
+            for i, btn in enumerate(buttons):
+                if btn is focused or btn.has_focus_within:
+                    idx = i
+                    break
+        elif isinstance(focused, RadioSet):
+            idx = focused.pressed_index
+
+        if idx is not None:
+            self._play_comparison_note(idx)
+
+    @work(thread=True, exclusive=True, group="audio")
+    def _play_comparison_note(self, option_index: int) -> None:
+        """Play the audio for a specific option in comparison mode."""
+        self.engine.replay_option(option_index)
 
     def on_key(self, event: Key) -> None:
         # Replay mode intercepts 1/2/3 before answer bindings fire
@@ -278,8 +332,18 @@ class TrainingScreen(Screen):
             self._next_round()
 
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
-        """When a RadioButton is toggled (Enter key on RadioSet), submit the answer."""
-        if event.radio_set.id == "answer-options" and not self.answered:
+        """When a RadioButton is toggled (Enter key on RadioSet)."""
+        if event.radio_set.id != "answer-options":
+            return
+
+        if self._comparison_mode and self.answered:
+            # In comparison mode, play the note at the new selection
+            idx = event.radio_set.pressed_index
+            if idx is not None:
+                self._play_comparison_note(idx)
+            return
+
+        if not self.answered:
             idx = event.radio_set.pressed_index
             if idx is not None:
                 self._submit_answer(idx + 1)

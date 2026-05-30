@@ -225,6 +225,15 @@ class TrainingScreen(Screen):
 **Key points:**
 - `exclusive=True, group="audio"` — prevents overlapping audio workers
 - **`self.app.call_from_thread()`** — in Textual 8.x, `call_from_thread` is on `App`, NOT on `Screen`. Using `self.call_from_thread()` in a Screen will raise `AttributeError`. Always use `self.app.call_from_thread()`.
+- **`self.set_timer()` inside `@work(thread=True)`** raises `RuntimeError: no running event loop`. Timers must be created on the main event loop. Wrap with `call_from_thread`:
+  ```python
+  @work(thread=True, exclusive=True, group="audio")
+  def _play_then_advance(self):
+      self.current_question.play_resolution()
+      # WRONG: self.set_timer(1.0, self._next_round)  → RuntimeError!
+      # CORRECT:
+      self.app.call_from_thread(lambda: self.set_timer(1.0, self._next_round))
+  ```
 - During playback, disable RadioSet/Buttons; re-enable in the callback
 - Same pattern for replay buttons — each triggers a separate `@work(thread=True)` method
 

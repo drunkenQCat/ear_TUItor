@@ -91,6 +91,11 @@ class ConfigScreen(ModalScreen[dict]):
         height: 1fr;
     }
 
+    #octave-section {
+        height: auto;
+        margin: 1 0 0 0;
+    }
+
     .key-mode-row {
         height: auto;
         margin: 0 0 1 0;
@@ -146,7 +151,7 @@ class ConfigScreen(ModalScreen[dict]):
                                         for i, name in enumerate(NOTE_NAMES):
                                             yield RadioButton(name, value=(i == 0), id=f"key-{i}")
 
-                            # Mode section (bottom)
+                            # Mode section (middle)
                             with Vertical(id="mode-section"):
                                 yield Static("Mode:", classes="config-label")
                                 with Horizontal(classes="key-mode-row"):
@@ -157,6 +162,14 @@ class ConfigScreen(ModalScreen[dict]):
                                         yield RadioButton("Phrygian", id="mode-phrygian")
                                         yield RadioButton("Lydian", id="mode-lydian")
                                         yield RadioButton("Mixolydian", id="mode-mixolydian")
+
+                            # Octave range section (bottom)
+                            with Vertical(id="octave-section"):
+                                yield Static("Octave Range:", classes="config-label")
+                                with Horizontal(classes="key-mode-row"):
+                                    with RadioSet(id="octave-radioset"):
+                                        yield RadioButton("1 Octave", value=True, id="octave-1")
+                                        yield RadioButton("2 Octaves", id="octave-2")
 
                 # Direction selection (only for interval/scale)
                 elif self.show_direction:
@@ -233,10 +246,15 @@ class ConfigScreen(ModalScreen[dict]):
 
         config = {"include_keys": include_keys}
 
-        # Get key and mode if applicable
+        # Get key, mode, and octave range if applicable
         if self.show_key_mode:
             config["key_root"] = self._get_selected_key()
             config["mode"] = self._get_selected_mode()
+            
+            # Get octave range
+            octave_radioset = self.query_one("#octave-radioset", RadioSet)
+            octave_idx = octave_radioset.pressed_index
+            config["octave_range"] = 1 if octave_idx == 0 else 2
 
         # Get direction if applicable
         if self.show_direction:

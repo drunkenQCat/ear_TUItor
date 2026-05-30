@@ -20,6 +20,7 @@ class Question:
     correct_answer: str
     play_ref: Callable[[], None]
     play_target: Callable[[], None]
+    play_resolution: Callable[[], None] | None = None  # Optional resolution melody
 
 
 @dataclass
@@ -128,6 +129,13 @@ class BaseEngine:
         else:
             rating = "☆☆☆ Don't give up!"
         return SessionSummary(self.total, self.correct, acc, rating)
+
+    def replay_option(self, option_index: int) -> None:
+        """Play the audio for a specific option (for comparison mode).
+
+        Default: no-op. Override in subclasses that support note-level playback.
+        """
+        pass
 
     def reset(self) -> None:
         """Reset score counters."""

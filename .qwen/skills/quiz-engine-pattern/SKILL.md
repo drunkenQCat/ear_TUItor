@@ -558,6 +558,338 @@ def on_key(self, event: Key):
 
 If you gate on `isinstance(focused, RadioSet)`, the key only works when the RadioSet itself is focused — but after navigating with `j/k`, focus may be on a child `RadioButton` or another widget entirely.
 
+## Resolution Melody (Tonic Resolution)
+
+After answering (right or wrong), play a melodic resolution from the target note up to the tonic (do). This reinforces tonal awareness and scale-degree hearing.
+
+### Algorithm
+
+Walk up from the target note through scale degrees until reaching the tonic in the next octave:
+
+```python
+def _build_resolution_melody(self, target_semitone: int) -> list[float]:
+    """Ascending melody from target note to tonic (do) in next octave."""
+    scale_intervals = SCALES.get(self.mode, SCALES["major"])["intervals"]
+    root_midi = 60 + self.key_root  # e.g., C4 + key offset
+
+    # Find lowest scale degree >= target
+    target_degree = None
+    for i, interval in enumerate(scale_intervals):
+        if interval >= target_semitone:
+            target_degree = i
+            break
+    if target_degree is None:
+        target_degree = 0
+        octave_offset = 1
+    else:
+        octave_offset = 0
+
+    # Already at tonic → just play the note
+    if target_degree == 0 and octave_offset == 0:
+        return [midi_to_freq(root_midi)]
+
+    # Walk up through remaining degrees to tonic
+    melody = []
+    current_degree = target_degree
+    while len(melody) < 20:
+        midi = root_midi + scale_intervals[current_degree] + 12 * octave_offset
+        melody.append(midi_to_freq(midi))
+        if current_degree == 0 and len(melody) > 0:
+            break  # Reached tonic
+        current_degree += 1
+        if current_degree >= len(scale_intervals):
+            current_degree = 0
+            octave_offset += 1
+    return melody
+```
+
+Examples (C major):
+- sol (G): G→A→B→C (4 notes)
+- la (A): A→B→C (3 notes)
+- ti (B): B→C (2 notes)
+- do (C): just C (1 note)
+
+### Bidirectional Resolution
+
+For better musical intuition, resolve **downward** for scale degrees < 4 (re, mi, fa) and **upward** for degrees ≥ 4 (sol, la, ti):
+
+```python
+def _build_resolution_melody(self, target_midi: int) -> list[float]:
+    """Bidirectional resolution: downward for low degrees, upward for high."""
+    scale_intervals = SCALES.get(self.mode, SCALES["major"])["intervals"]
+    root_midi = 60 + self.key_root
+    n_degrees = len(scale_intervals)
+
+    # Calculate which octave the target is in relative to root
+    octave_offset = (target_midi - root_midi) // 12
+    target_semitone = (target_midi - root_midi) % 12
+
+    # Find the lowest scale degree >= target_semitone
+    target_degree = None
+    for i, interval in enumerate(scale_intervals):
+        if interval >= target_semitone:
+            target_degree = i
+            break
+
+    if target_degree is None:
+        # Target is above all scale degrees, wrap to next octave's do
+        return self._resolve_upward(0, octave_offset + 1, ...)
+
+    # Already at do (tonic)
+    if target_degree == 0:
+        return [midi_to_freq(root_midi + 12 * octave_offset)]
+
+    # Below sol → resolve downward
+    if target_degree < 4:
+        return self._resolve_downward(target_degree, octave_offset, ...)
+    # Sol and above → resolve upward
+    else:
+        return self._resolve_upward(target_degree, octave_offset, ...)
+
+def _resolve_downward(self, start_degree, octave_offset, ...):
+    """Walk down: re→do, mi→re→do, fa→mi→re→do"""
+    melody = []
+    current = start_degree
+    while len(melody) < 20:
+        midi = root_midi + scale_intervals[current] + 12 * octave_offset
+        melody.append(midi_to_freq(midi))
+        if current == 0:
+            break
+        current -= 1
+    return melody
+
+def _resolve_upward(self, start_degree, octave_offset, ...):
+    """Walk up: sol→la→ti→do, la→ti→do, ti→do"""
+    melody = []
+    current = start_degree
+    while len(melody) < 20:
+        midi = root_midi + scale_intervals[current] + 12 * octave_offset
+        melody.append(midi_to_freq(midi))
+        current += 1
+        if current >= n_degrees:
+            current = 0
+            octave_offset += 1
+        if current == 0:
+            # Reached do in next octave
+            midi = root_midi + 12 * octave_offset
+            melody.append(midi_to_freq(midi))
+            break
+    return melody
+```
+
+Examples (C major, bidirectional):
+- re (D): D→C (2 notes, downward)
+- mi (E): E→D→C (3 notes, downward)
+- fa (F): F→E→D→C (4 notes, downward)
+- sol (G): G→A→B→C (4 notes, upward)
+- la (A): A→B→C (3 notes, upward)
+- ti (B): B→C (2 notes, upward)
+
+### Integration with Question dataclass
+
+Add an optional `play_resolution` callback to the `Question` dataclass:
+
+```python
+@dataclass
+class Question:
+    options: list[str]
+    correct_answer: str
+    play_ref: Callable[[], None]
+    play_target: Callable[[], None]
+    play_resolution: Callable[[], None] | None = None  # Optional resolution
+```
+
+Play it after correct answer (auto-advance) or after wrong answer (before replay):
+
+```python
+# Correct answer
+if result.is_correct:
+    if question.play_resolution:
+        question.play_resolution()
+    self.set_timer(1.0, self._next_round)
+
+# Wrong answer
+if question.play_resolution:
+    question.play_resolution()
+    time.sleep(0.3)
+question.play_ref()
+time.sleep(0.3)
+question.play_target()
+```
+
+## Comparison Mode (Post-Answer Audio Comparison)
+
+After a wrong answer, enter **comparison mode** where the user can navigate options and play each one to compare:
+
+### State Management
+
+```python
+class TrainingScreen(Screen):
+    def __init__(self, ...):
+        self._comparison_mode = False
+
+    def _enter_comparison_mode(self):
+        self._comparison_mode = True
+        self._set_status(
+            f"{self._status_text}\n"
+            "  Comparison mode: j/k navigate, Enter plays note, n for next round"
+        )
+```
+
+### Behavior Change
+
+In comparison mode, Enter no longer submits answers — it plays the note at the current selection:
+
+```python
+def action_confirm_selection(self):
+    if self._comparison_mode and self.answered:
+        self._play_option_at_focus()  # Play note, don't submit
+        return
+    if self.answered:
+        self._next_round()
+        return
+    # Normal submit flow...
+
+def _play_option_at_focus(self):
+    focused = self.focused
+    idx = self._get_focused_index(focused)
+    if idx is not None:
+        self._play_comparison_note(idx)
+
+@work(thread=True, exclusive=True, group="audio")
+def _play_comparison_note(self, option_index: int):
+    self.engine.replay_option(option_index)
+```
+
+### Engine Contract
+
+Add `replay_option()` to `BaseEngine` (default no-op):
+
+```python
+class BaseEngine:
+    def replay_option(self, option_index: int) -> None:
+        """Play audio for a specific option. Override in subclasses."""
+        pass
+
+class NoteEngine(BaseEngine):
+    def __init__(self, ...):
+        self._key_by_option: dict[int, int] = {}  # option_idx → semitone
+
+    def generate_round(self):
+        # ... generate question ...
+        # Track which option maps to which note
+        self._key_by_option = {i: int(k) for i, k in enumerate(option_keys)}
+        return question
+
+    def replay_option(self, option_index: int):
+        if option_index in self._key_by_option:
+            freq = midi_to_freq(60 + self._key_by_option[option_index])
+            audio.play_tone(freq, 0.6)
+```
+
+Also update `on_radio_set_changed` for comparison mode — when user toggles (navigates with Enter), play the note:
+
+```python
+def on_radio_set_changed(self, event: RadioSet.Changed):
+    if self._comparison_mode and self.answered:
+        idx = event.radio_set.pressed_index
+        if idx is not None:
+            self._play_comparison_note(idx)
+        return
+    # Normal submit flow...
+```
+
+Reset `_comparison_mode = False` in `_next_round()`.
+
+## Auto-Update Checkboxes on Key/Mode Change
+
+When a config screen has both note checkboxes and key/mode selectors, changing the key or mode should **automatically update which checkboxes are checked** — only in-scale notes should be checked by default:
+
+```python
+class ConfigScreen(ModalScreen[dict]):
+    def on_mount(self):
+        if self.show_key_mode:
+            self._update_note_checkboxes()
+
+    def on_radio_set_changed(self, event: RadioSet.Changed):
+        if event.radio_set.id in ("key-radioset", "mode-radioset"):
+            self._update_note_checkboxes()
+
+    def _update_note_checkboxes(self):
+        key_root = self._get_selected_key()
+        mode_key = self._get_selected_mode()
+        in_scale = _get_in_scale_notes(key_root, mode_key)
+        for i in range(12):
+            checkbox = self.query_one(f"#opt-{i}", Checkbox)
+            checkbox.value = i in in_scale
+
+def _get_in_scale_notes(key_root: int, mode_key: str) -> set[int]:
+    """Return set of note indices (0-11) in the given scale."""
+    scale = SCALES.get(mode_key, SCALES["major"])
+    return {(key_root + interval) % 12 for interval in scale["intervals"]}
+```
+
+Users can still manually check off-scale notes to add them. The auto-update just sets sensible defaults.
+
+## Solfège Display (Scale-Degree Names)
+
+For note identification, display notes as **solfège (唱名)** instead of letter names. The display depends on the key and mode:
+
+### Scale Degree Solfège (Basic/Custom mode, ≤7 notes)
+
+Map each note to its **scale degree position**, not absolute semitone distance:
+
+```python
+SOLFEGE_DEGREES = {
+    0: "哆",  # do (1st degree)
+    1: "来",  # re (2nd degree)
+    2: "咪",  # mi (3rd degree)
+    3: "发",  # fa (4th degree)
+    4: "唆",  # sol (5th degree)
+    5: "拉",  # la (6th degree)
+    6: "西",  # ti (7th degree)
+}
+
+# Build mapping: note_index → degree
+for degree, interval in enumerate(scale_intervals):
+    note_idx = (key_root + interval) % 12
+    note_to_degree[note_idx] = degree
+```
+
+This means D in D major shows as "哆" (do), not "来" (re). The display is **relative to the selected key**.
+
+### Chromatic Solfège (Advanced mode, 12 notes)
+
+For all-12-note mode, use absolute interval distance from root:
+
+```python
+SOLFEGE_NAMES = {
+    0: "哆", 1: "降来", 2: "来", 3: "降咪", 4: "咪", 5: "发",
+    6: "升发", 7: "唆", 8: "降拉", 9: "拉", 10: "降西", 11: "西",
+}
+```
+
+### Pool Property Pattern
+
+Override the `pool` property to return solfège labels:
+
+```python
+@property
+def pool(self) -> dict[str, str]:
+    is_scale_subset = len(self._pool) <= 7
+    if is_scale_subset:
+        # Scale degree mapping
+        ...
+    else:
+        # Chromatic interval mapping
+        for k in self._pool:
+            interval = (int(k) - self.key_root) % 12
+            solfege_pool[str(k)] = SOLFEGE_NAMES[interval]
+    return solfege_pool
+```
+
+Keep internal `_pool` with note names (for audio generation), but `pool` property returns solfège for display. The keys stay the same (semitone indices), only labels change.
+
 ## Entry Point with CLI Fallback
 
 Keep both entry points in `pyproject.toml`:

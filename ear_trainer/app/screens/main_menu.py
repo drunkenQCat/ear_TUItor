@@ -166,7 +166,8 @@ class MainMenuScreen(Screen):
             difficulty="custom",
             include_keys=include_keys,
             key_root=config.get("key_root", 0),
-            musical_mode=config.get("mode", "major")
+            musical_mode=config.get("mode", "major"),
+            octave_range=config.get("octave_range", 1)
         )
 
         # Set direction if applicable

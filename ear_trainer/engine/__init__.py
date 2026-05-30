@@ -19,7 +19,7 @@ ENGINES = {
 
 
 def engine_factory(mode: str, difficulty: str = "basic", include_keys: list[str] | None = None,
-                   key_root: int = 0, musical_mode: str = "major") -> BaseEngine:
+                   key_root: int = 0, musical_mode: str = "major", octave_range: int = 1) -> BaseEngine:
     """Create an engine instance by mode name.
 
     Args:
@@ -28,22 +28,24 @@ def engine_factory(mode: str, difficulty: str = "basic", include_keys: list[str]
         include_keys: Optional list of keys to include (for custom mode)
         key_root: Key root (0=C, 1=C#, 2=D, etc.) - only for note engine
         musical_mode: Musical mode (major, minor, dorian, etc.) - only for note engine
+        octave_range: Number of octaves (1 or 2) - only for note engine
 
     Returns:
         Engine instance configured with the specified options
     """
     if mode not in ENGINES:
         raise ValueError(f"Unknown mode: {mode}. Available: {', '.join(ENGINES)}")
-    
-    # Only NoteEngine accepts key_root and musical_mode parameters
+
+    # Only NoteEngine accepts key_root, musical_mode, and octave_range parameters
     if mode == "note":
         return ENGINES[mode](
             difficulty=difficulty,
             include_keys=include_keys,
             key_root=key_root,
-            mode=musical_mode
+            mode=musical_mode,
+            octave_range=octave_range
         )
-    
+
     return ENGINES[mode](difficulty=difficulty, include_keys=include_keys)
 
 
