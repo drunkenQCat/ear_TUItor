@@ -14,6 +14,7 @@ class _Replay:
     def __init__(self):
         self.play_ref: callable | None = None
         self.play_target: callable | None = None
+        self.correct_answer: str = ""
 
     def do(self, what: str) -> None:
         if what == 'ref' and self.play_ref:
@@ -30,6 +31,18 @@ class _Replay:
             if self.play_target:
                 print("  [Replaying target...]")
                 self.play_target()
+
+    def replay_after_wrong(self) -> None:
+        """Replay reference and target after wrong answer."""
+        print(f"\n  Let me play it again...")
+        print(f"  The correct answer is: {self.correct_answer}")
+        if self.play_ref:
+            print("\n  [Reference]")
+            self.play_ref()
+            time.sleep(0.3)
+        if self.play_target:
+            print("  [Target - this is the correct answer]")
+            self.play_target()
 
 
 _replay = _Replay()
@@ -189,11 +202,14 @@ class NoteTrainer(BaseTrainer):
 
         choice = _get_choice(len(self.labels))
         correct_idx = self.notes.index(note_idx) if note_idx in self.notes else -1
+        actual = self.labels[correct_idx] if correct_idx >= 0 else '?'
+        _replay.correct_answer = actual
+
         if choice == correct_idx + 1:
             self.correct += 1
             return True
-        actual = self.labels[correct_idx] if correct_idx >= 0 else '?'
         print(f"  ✗ Incorrect. The answer was: {actual}")
+        _replay.replay_after_wrong()
         return False
 
     def run(self) -> None:
@@ -262,10 +278,13 @@ class IntervalTrainer(BaseTrainer):
 
         choice = _get_choice(len(options))
         correct_idx = options.index(key) + 1
+        _replay.correct_answer = name
+
         if choice == correct_idx:
             self.correct += 1
             return True
         print(f"  ✗ Incorrect. The answer was: {name}")
+        _replay.replay_after_wrong()
         return False
 
     def run(self) -> None:
@@ -322,10 +341,13 @@ class ChordTrainer(BaseTrainer):
 
         choice = _get_choice(len(options))
         correct_idx = options.index(key) + 1
+        _replay.correct_answer = name
+
         if choice == correct_idx:
             self.correct += 1
             return True
         print(f"  ✗ Incorrect. The answer was: {name}")
+        _replay.replay_after_wrong()
         return False
 
     def run(self) -> None:
@@ -388,10 +410,13 @@ class ScaleTrainer(BaseTrainer):
 
         choice = _get_choice(len(options))
         correct_idx = options.index(key) + 1
+        _replay.correct_answer = name
+
         if choice == correct_idx:
             self.correct += 1
             return True
         print(f"  ✗ Incorrect. The answer was: {name}")
+        _replay.replay_after_wrong()
         return False
 
     def run(self) -> None:
@@ -478,10 +503,13 @@ class MelodyTrainer(BaseTrainer):
 
         choice = _get_choice(len(options))
         correct_idx = options.index(key) + 1
+        _replay.correct_answer = label
+
         if choice == correct_idx:
             self.correct += 1
             return True
         print(f"  ✗ Incorrect. The answer was: {label}")
+        _replay.replay_after_wrong()
         return False
 
     def run(self) -> None:
@@ -538,10 +566,13 @@ class CadenceTrainer(BaseTrainer):
 
         choice = _get_choice(len(options))
         correct_idx = options.index(key) + 1
+        _replay.correct_answer = key
+
         if choice == correct_idx:
             self.correct += 1
             return True
         print(f"  ✗ Incorrect. The answer was: {key}")
+        _replay.replay_after_wrong()
         return False
 
     def run(self) -> None:
