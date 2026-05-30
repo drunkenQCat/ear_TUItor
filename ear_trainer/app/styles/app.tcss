@@ -1,0 +1,131 @@
+/* Functional Ear Trainer - Global Styles */
+
+/* === Colors === */
+Screen {
+    background: $surface;
+    color: $text;
+}
+
+/* === Focus highlight === */
+*:focus {
+    border: thick $accent;
+}
+
+/* === Buttons === */
+Button {
+    min-width: 14;
+    margin: 0 1;
+}
+
+Button:focus {
+    border: thick $warning;
+}
+
+Button.-primary {
+    background: $primary;
+}
+
+/* === RadioSet === */
+RadioSet {
+    height: auto;
+    max-height: 12;
+    padding: 0 1;
+}
+
+RadioSet:focus {
+    border: thick $accent;
+}
+
+RadioButton {
+    width: 1fr;
+}
+
+/* === OptionList === */
+OptionList {
+    height: auto;
+    max-height: 10;
+}
+
+OptionList:focus {
+    border: thick $accent;
+}
+
+/* === Input === */
+Input {
+    width: 12;
+}
+
+Input:focus {
+    border: thick $accent;
+}
+
+/* === Labels and Static === */
+Label {
+    width: auto;
+}
+
+.title {
+    text-style: bold;
+    color: $text;
+    text-align: center;
+}
+
+.subtitle {
+    color: $text-muted;
+    text-align: center;
+}
+
+/* === DataTable === */
+DataTable {
+    height: auto;
+    max-height: 20;
+}
+
+/* === ProgressBar === */
+ProgressBar {
+    width: 1fr;
+}
+
+/* === Container === */
+.container {
+    padding: 1 2;
+}
+
+.center {
+    align: center middle;
+}
+
+/* === Score indicators === */
+.score-correct {
+    color: $success;
+}
+
+.score-wrong {
+    color: $error;
+}
+
+/* === Shortcut hints === */
+.shortcuts {
+    color: $text-muted;
+    text-align: center;
+    margin-top: 1;
+}
+
+/* === Disabled state === */
+.disabled {
+    opacity: 0.5;
+}
+
+/* === Replay bar === */
+.replay-bar {
+    height: auto;
+    layout: horizontal;
+    padding: 0 1;
+}
+
+/* === Score bar === */
+.score-bar {
+    height: auto;
+    layout: horizontal;
+    padding: 0 1;
+}

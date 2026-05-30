@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(pypi.org)",
+      "WebFetch(textual.textualize.io)"
+    ]
+  },
+  "$version": 4
+}
