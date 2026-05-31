@@ -274,7 +274,9 @@ def get_recorder() -> VoiceRecorder:
 
 
 def detect_pitch(audio_data: np.ndarray, sr: int = SAMPLE_RATE) -> float | None:
-    """Detect the dominant pitch in audio using FFT autocorrelation.
+    """Detect the dominant pitch in audio using librosa YIN algorithm.
+
+    Falls back to autocorrelation if librosa is not available.
 
     Args:
         audio_data: Audio samples as numpy array
@@ -286,7 +288,35 @@ def detect_pitch(audio_data: np.ndarray, sr: int = SAMPLE_RATE) -> float | None:
     if audio_data is None or len(audio_data) < sr * 0.1:
         return None
 
-    # Use autocorrelation for pitch detection
+    # Try librosa YIN first (much faster)
+    try:
+        import librosa
+        
+        # Use YIN algorithm for pitch detection
+        pitches = librosa.yin(
+            audio_data,
+            fmin=librosa.note_to_hz('C2'),
+            fmax=librosa.note_to_hz('C7'),
+            sr=sr,
+            frame_length=2048,
+            hop_length=512
+        )
+        
+        # Get valid (non-NaN) pitches
+        valid_pitches = pitches[~np.isnan(pitches)]
+        if len(valid_pitches) == 0:
+            return None
+        
+        # Return median pitch for robustness
+        return float(np.median(valid_pitches))
+        
+    except ImportError:
+        # Fallback to autocorrelation if librosa not available
+        return _detect_pitch_autocorrelation(audio_data, sr)
+
+
+def _detect_pitch_autocorrelation(audio_data: np.ndarray, sr: int = SAMPLE_RATE) -> float | None:
+    """Fallback pitch detection using FFT autocorrelation (slower)."""
     # Trim silence from beginning
     threshold = np.max(np.abs(audio_data)) * 0.1
     start = 0
