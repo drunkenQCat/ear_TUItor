@@ -30,6 +30,8 @@ class TrainingScreen(Screen):
         ("2", "answer_2", "Answer 2"),
         ("3", "answer_3", "Answer 3"),
         ("4", "answer_4", "Answer 4"),
+        ("p", "play_voice", "Play Recording"),
+        ("t", "play_target_note", "Play Target"),
     ]
 
     CSS_PATH = Path(__file__).parent.parent / "styles" / "app.tcss"
@@ -46,16 +48,20 @@ class TrainingScreen(Screen):
         self._replay_mode = False
         self._comparison_mode = False  # After wrong answer, Enter plays note instead of submitting
         self._status_text = ""
+        self._recording = None  # Store recorded audio
+        self._is_recording = False
+        self._v_check_timer = None  # Timer for detecting V release
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
         with Vertical(classes="container"):
             yield Static("", id="round-label", classes="title")
             yield Static("", id="ref-label", classes="subtitle")
+            yield Static("", id="task-label", classes="subtitle")
             yield Static("", id="status-label")
             yield Static("")
 
-            yield Label("Select answer (1-4, or j/k + Enter):")
+            yield Label("Select answer (1-4, or j/k + Enter):", id="answer-label")
             with RadioSet(id="answer-options"):
                 yield RadioButton("Option 1", id="opt-1")
                 yield RadioButton("Option 2", id="opt-2")
@@ -66,16 +72,27 @@ class TrainingScreen(Screen):
             yield ReplayBar()
             yield ScoreBar()
             yield Static("")
-            yield Static(
-                "[1-4] Answer  [j/k/↑↓] Navigate  [r] Replay  [n] Next  [q] Quit",
-                classes="shortcuts",
-            )
+            yield Static("", id="shortcuts-label", classes="shortcuts")
         yield Footer()
 
     def on_mount(self) -> None:
         self.engine.reset()
         self.score_bar = self.query_one(ScoreBar)
         self.score_bar.reset(self.total_rounds)
+
+        # Update shortcuts based on mode
+        is_singing = (self.mode_key == "interval"
+                      and hasattr(self.engine, "singing_mode")
+                      and self.engine.singing_mode)
+        if is_singing:
+            shortcuts = "[r] Replay ref  [v] Record  [p] Play recording  [n] Next  [q] Quit"
+            # Hide answer options in singing mode
+            self.query_one("#answer-label", Label).update("")
+            self.query_one("#answer-options", RadioSet).styles.display = "none"
+        else:
+            shortcuts = "[1-4] Answer  [j/k/↑↓] Navigate  [r] Replay  [n] Next  [q] Quit"
+        self.query_one("#shortcuts-label", Static).update(shortcuts)
+
         self._next_round()
 
     def _next_round(self) -> None:
@@ -96,19 +113,33 @@ class TrainingScreen(Screen):
         self.current_question = question
 
         # Reference label
-        key = [k for k, v in self.engine.pool.items() if v == question.correct_answer][0]
-        if isinstance(self.engine, ScaleEngine):
+        is_singing = (self.mode_key == "interval"
+                      and hasattr(self.engine, "singing_mode")
+                      and self.engine.singing_mode)
+
+        if is_singing and question.question_label:
+            # Singing mode: question_label contains "Perfect 5th ↑ from E4"
+            # Extract the reference note name from the label
+            ref = question.question_label
+        elif isinstance(self.engine, ScaleEngine):
+            key = [k for k, v in self.engine.pool.items() if v == question.correct_answer][0]
             ref = SCALE_REF_LABELS.get(key, "I - IV - V - I")
         elif hasattr(self.engine, "key_root") and hasattr(self.engine, "mode"):
             # NoteEngine with key/mode
             from ...music_theory import NOTE_NAMES
             key_name = NOTE_NAMES[self.engine.key_root]
-            # Format mode name for display (e.g., natural_minor -> Natural Minor)
             mode_name = self.engine.mode.replace("_", " ").title()
             ref = f"I - IV - V - I ({key_name} {mode_name})"
         else:
             ref = "I - IV - V - I"
-        self.query_one("#ref-label", Static).update(f"🎵 Reference: {ref}")
+        self.query_one("#ref-label", Static).update(f"🎵 {ref}")
+
+        # Task label (for interval singing mode)
+        task_label_widget = self.query_one("#task-label", Static)
+        if is_singing:
+            task_label_widget.update(f"🎤 Sing the target note")
+        else:
+            task_label_widget.update("")
 
         # Update options
         radio_set = self.query_one("#answer-options", RadioSet)
@@ -126,9 +157,14 @@ class TrainingScreen(Screen):
     @work(thread=True, exclusive=True, group="audio")
     def _play_ref_and_target(self) -> None:
         if self.current_question:
-            self.current_question.play_ref()
-            time.sleep(0.3)
-            self.current_question.play_target()
+            if self.current_question.play_ref_and_target:
+                # Use combined buffer: target overlaps with ref's reverb tail
+                self.current_question.play_ref_and_target()
+            else:
+                # Fallback: separate playback
+                self.current_question.play_ref()
+                time.sleep(0.15)
+                self.current_question.play_target()
             self.app.call_from_thread(self._focus_options)
 
     def _focus_options(self) -> None:
@@ -179,10 +215,13 @@ class TrainingScreen(Screen):
             if self.current_question.play_resolution:
                 self.current_question.play_resolution()
                 time.sleep(0.3)
-            # Then play reference and target
-            self.current_question.play_ref()
-            time.sleep(0.3)
-            self.current_question.play_target()
+            # Then play reference and target (combined or fallback)
+            if self.current_question.play_ref_and_target:
+                self.current_question.play_ref_and_target()
+            else:
+                self.current_question.play_ref()
+                time.sleep(0.15)
+                self.current_question.play_target()
             # Enter comparison mode
             self.app.call_from_thread(self._enter_comparison_mode)
 
@@ -276,6 +315,21 @@ class TrainingScreen(Screen):
         self.engine.replay_option(option_index)
 
     def on_key(self, event: Key) -> None:
+        # Hold V to record (for interval singing mode)
+        if self.mode_key == "interval" and event.key == "v" and not self.answered:
+            from ... import audio
+            recorder = audio.get_recorder()
+            if not recorder.is_recording:
+                recorder.start()
+                self._is_recording = True
+                self._set_status("🎤 Recording... (release V to stop)")
+            # Reset the release detection timer
+            if self._v_check_timer is not None:
+                self._v_check_timer.stop()
+            self._v_check_timer = self.set_timer(0.3, self._on_v_release_check)
+            event.prevent_default()
+            return
+
         # Replay mode intercepts 1/2/3 before answer bindings fire
         if self._replay_mode and self.current_question:
             self._replay_mode = False
@@ -330,6 +384,72 @@ class TrainingScreen(Screen):
     def action_next_round(self) -> None:
         if self.answered:
             self._next_round()
+
+    def _analyze_recording(self) -> None:
+        """Analyze the recorded audio for pitch detection."""
+        if self._recording is None:
+            return
+
+        from ... import audio
+
+        # Analyze pitch if this is interval training with target_freq
+        if (self.current_question and self.current_question.target_freq is not None
+                and self.mode_key == "interval"):
+            detected_freq = audio.detect_pitch(self._recording)
+            if detected_freq is None:
+                self._set_status(
+                    "🎤 Could not detect pitch. Try singing louder/clearer"
+                )
+            else:
+                note_name, midi_num, cents = audio.freq_to_note(detected_freq)
+                target_name, target_midi, _ = audio.freq_to_note(self.current_question.target_freq)
+                cents = float(cents)
+
+                # Compare note names only, ignoring octave
+                detected_note_only = note_name.rstrip("0123456789")
+                target_note_only = target_name.rstrip("0123456789")
+
+                if detected_note_only == target_note_only:
+                    accuracy = "[green]✓ Correct![/]"
+                else:
+                    accuracy = f"[red]✗ Wrong note! You sang {detected_note_only}, expected {target_note_only}[/]"
+
+                status = f"🎤 Detected: {detected_note_only} | Target: {target_note_only}\n  {accuracy}\n  [bold]p[/] = play back, [bold]v[/] = re-record, [bold]t[/] = play target"
+                self._set_status(status)
+        else:
+            self._set_status(
+                "✓ Recording saved! Press [bold]p[/] to play back"
+            )
+
+    def _on_v_release_check(self) -> None:
+        """Called by timer when V hasn't been pressed for 300ms - stop recording."""
+        if self._is_recording:
+            from ... import audio
+            recorder = audio.get_recorder()
+            recording_data = recorder.stop()
+            self._is_recording = False
+            if recording_data is not None:
+                self._recording = recording_data
+                self._analyze_recording()
+
+    @work(thread=True, exclusive=True, group="audio")
+    def action_play_target_note(self) -> None:
+        """Play the target note (correct answer) for interval singing mode."""
+        if self.current_question and self.current_question.target_freq is not None:
+            from ... import audio
+            audio.play_tone(self.current_question.target_freq, 1.0)
+
+    @work(thread=True, exclusive=True, group="audio")
+    def action_play_voice(self) -> None:
+        """Play back recorded voice."""
+        if self._recording is None:
+            self.app.call_from_thread(self._set_status, "No recording yet. Press [bold]v[/] to record")
+            return
+        
+        self.app.call_from_thread(self._set_status, "▶ Playing recording...")
+        from ... import audio
+        audio.play_recording(self._recording)
+        self.app.call_from_thread(self._clear_status)
 
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
         """When a RadioButton is toggled (Enter key on RadioSet)."""
