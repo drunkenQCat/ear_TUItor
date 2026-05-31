@@ -66,30 +66,21 @@ jobs:
         with:
           name: Functional Ear Trainer ${{ steps.get_version.outputs.VERSION }}
           body: |
-            ## Functional Ear Trainer ${{ steps.get_version.outputs.VERSION }}
+            ## Installation
             
-            ### Installation
             Download the executable file below and run it directly. No Python installation required.
             
-            ### Features
-            - 6 training modes: Notes, Intervals, Chords, Scales, Melody Direction, Cadences
-            - Basic and Custom difficulty levels
-            - Custom mode supports key/mode/octave range selection
-            - Keyboard-driven TUI interface with Vim-style navigation
-            - Resolution melody playback for enhanced learning
-            - Comparison mode for wrong answers
-            
-            ### System Requirements
+            **System Requirements:**
             - Windows 10/11 (64-bit)
             - Audio output device
-            - ~100MB disk space
             
-            ### Usage
+            **Usage:**
             1. Download `ear-trainer-${{ steps.get_version.outputs.VERSION }}-windows-x64.exe`
             2. Double-click to run
             3. Use keyboard to navigate and train your ear
             
-            For detailed documentation, see the [README](https://github.com/${{ github.repository }}/blob/master/README.md).
+            ## What's Changed
+            
           files: |
             dist/ear-trainer-${{ steps.get_version.outputs.VERSION }}-windows-x64.exe
           draft: false
