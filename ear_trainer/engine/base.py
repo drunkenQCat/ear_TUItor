@@ -10,7 +10,7 @@ from .. import audio, music_theory as mt
 def play_ivvi_cadence() -> None:
     """Play I-IV-V-I block chords as tonal reference (C major, root=C4)."""
     chords = mt.cadence_frequencies(60, "I-IV-V-I")
-    audio.play_chord_progression(chords, chord_duration=0.9, gap=0.08)
+    audio.play_chord_progression(chords, chord_duration=0.6, gap=0.05)
 
 
 @dataclass
@@ -20,7 +20,10 @@ class Question:
     correct_answer: str
     play_ref: Callable[[], None]
     play_target: Callable[[], None]
-    play_resolution: Callable[[], None] | None = None  # Optional resolution melody
+    play_resolution: Callable[[], None] | None = None
+    play_ref_and_target: Callable[[], None] | None = None
+    target_freq: float | None = None  # For singing mode: expected target frequency
+    question_label: str | None = None  # For singing mode: display text (e.g., "P5 ↑")
 
 
 @dataclass
@@ -65,7 +68,8 @@ class BaseEngine:
     name: str = ""
     option_count: int = 4
 
-    def __init__(self):
+    def __init__(self, difficulty: str = "basic"):
+        self.difficulty = difficulty
         self.correct = 0
         self.total = 0
 

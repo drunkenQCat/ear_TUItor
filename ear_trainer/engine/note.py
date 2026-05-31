@@ -9,20 +9,27 @@ from .base import BaseEngine, ConfigOption, play_ivvi_cadence
 class NoteEngine(BaseEngine):
     name = "Note Identification"
 
-    # Solfège names for scale degrees (0-11 semitones from root)
+    # Chromatic solfège names for all 12 semitones from root
     SOLFEGE_NAMES = {
-        0: "哆",    # do
-        1: "降来",  # ra (flat re)
-        2: "来",    # re
-        3: "降咪",  # me (flat mi)
-        4: "咪",    # mi
-        5: "发",    # fa
-        6: "升发",  # fi (sharp fa)
-        7: "唆",    # sol
-        8: "降拉",  # le (flat la)
-        9: "拉",    # la
-        10: "降西", # te (flat ti)
-        11: "西",   # ti
+        0: "Do", 1: "Ra", 2: "Re", 3: "Me", 4: "Mi",
+        5: "Fa", 6: "Fi", 7: "Sol", 8: "Le", 9: "La",
+        10: "Te", 11: "Ti",
+    }
+
+    # Mode-specific solfège syllables (7 entries, one per scale degree)
+    # Each mode's syllables reflect its unique intervallic character
+    MODE_SOLFEGE = {
+        "major":          ["Do", "Re", "Mi", "Fa", "Sol", "La", "Ti"],
+        "natural_minor":  ["Do", "Re", "Me", "Fa", "Sol", "Le", "Te"],
+        "dorian":         ["Do", "Re", "Me", "Fa", "Sol", "La", "Te"],
+        "phrygian":       ["Do", "Ra", "Me", "Fa", "Sol", "Le", "Te"],
+        "lydian":         ["Do", "Re", "Mi", "Fi", "Sol", "La", "Ti"],
+        "mixolydian":     ["Do", "Re", "Mi", "Fa", "Sol", "La", "Te"],
+        "harmonic_minor": ["Do", "Re", "Me", "Fa", "Sol", "Le", "Ti"],
+        "melodic_minor":  ["Do", "Re", "Me", "Fa", "Sol", "La", "Ti"],
+        "pentatonic_maj": ["Do", "Re", "Mi", "Sol", "La"],
+        "pentatonic_min": ["Do", "Me", "Fa", "Sol", "Te"],
+        "blues":          ["Do", "Me", "Fa", "Fi", "Sol", "Te"],
     }
 
     BASIC = {0: "C", 2: "D", 4: "E", 5: "F", 7: "G", 9: "A", 11: "B"}
@@ -48,7 +55,7 @@ class NoteEngine(BaseEngine):
         else:
             # Advanced mode: all 12 chromatic notes
             self._pool = self.ADVANCED
-        super().__init__()
+        super().__init__(difficulty)
 
     @classmethod
     def get_configurable_options(cls) -> list[ConfigOption]:
@@ -58,40 +65,32 @@ class NoteEngine(BaseEngine):
     @property
     def pool(self) -> dict[str, str]:
         """Return pool with solfège names instead of note names."""
-        # For basic mode, use scale degree names (哆来咪发唆拉西)
+        # For basic mode, use mode-specific scale degree names
         # For advanced mode, use chromatic interval names
 
         # Check if this is a basic/custom mode (subset of scale) or advanced (all 12 notes)
         is_scale_subset = len(self._pool) <= 7
 
         if is_scale_subset:
-            # Get the scale intervals for this mode
+            # Get the scale intervals and mode-specific solfège
             scale_intervals = mt.SCALES.get(self.mode, mt.SCALES["major"])["intervals"]
+            mode_solfege = self.MODE_SOLFEGE.get(self.mode, self.MODE_SOLFEGE["major"])
 
-            # Map scale degrees to solfege
-            SOLFEGE_DEGREES = {
-                0: "哆",  # do (1st degree)
-                1: "来",  # re (2nd degree)
-                2: "咪",  # mi (3rd degree)
-                3: "发",  # fa (4th degree)
-                4: "唆",  # sol (5th degree)
-                5: "拉",  # la (6th degree)
-                6: "西",  # ti (7th degree)
-            }
-
-            # Create a mapping from note index to scale degree
-            note_to_degree = {}
+            # Create a mapping from note index to solfège syllable
+            note_to_solfege = {}
             for degree, interval in enumerate(scale_intervals):
                 note_idx = (self.key_root + interval) % 12
-                note_to_degree[note_idx] = degree
+                if degree < len(mode_solfege):
+                    note_to_solfege[note_idx] = mode_solfege[degree]
+                else:
+                    note_to_solfege[note_idx] = f"{degree+1}"
 
             # Build the pool with solfege names
             solfege_pool = {}
             for k, note_name in self._pool.items():
                 note_idx = int(k) if isinstance(k, str) else k
-                if note_idx in note_to_degree:
-                    degree = note_to_degree[note_idx]
-                    solfege_pool[str(k)] = SOLFEGE_DEGREES.get(degree, "?")
+                if note_idx in note_to_solfege:
+                    solfege_pool[str(k)] = note_to_solfege[note_idx]
                 else:
                     # Fallback for notes not in scale
                     solfege_pool[str(k)] = note_name
@@ -118,17 +117,45 @@ class NoteEngine(BaseEngine):
         def play_target():
             audio.play_tone(freq, 0.8)
 
+        # Pre-compute reference frequencies for combined playback
+        root_midi = 60 + self.key_root
+        ref_freqs = mt.scale_reference_frequencies(root_midi, self.mode)
+
         def play_ref():
-            # Generate reference based on key_root and mode
-            root_midi = 60 + self.key_root  # C4 + key_root
-            ref_freqs = mt.scale_reference_frequencies(root_midi, self.mode)
-            audio.play_chord_progression(ref_freqs, chord_duration=0.9, gap=0.08)
+            audio.play_chord_progression(ref_freqs, chord_duration=0.6, gap=0.05)
+
+        def play_ref_and_target():
+            # Render ref+target as single buffer; target overlaps with ref's reverb tail
+            audio.play_ref_then_target(
+                ref_freqs, freq,
+                chord_duration=0.6, chord_gap=0.05,
+                target_duration=0.8, target_delay=0.8,
+            )
 
         def play_resolution():
             if resolution_freqs:
-                audio.play_sequence(resolution_freqs, duration=0.4, gap=0.08)
+                # First note gets double duration, rest get normal duration
+                first_dur = 0.54
+                rest_dur = 0.27
+                gap = 0.05
+                sr = audio.SAMPLE_RATE
 
-        return play_ref, play_target, play_resolution
+                total_dur = first_dur + (len(resolution_freqs) - 1) * (rest_dur + gap) + audio.REVERB_TAIL
+                buf = __import__("numpy").zeros(int(sr * total_dur))
+
+                offset = 0
+                for i, freq in enumerate(resolution_freqs):
+                    dur = first_dur if i == 0 else rest_dur
+                    tone = audio._piano_tone(freq, dur, sr)
+                    end = min(offset + len(tone), len(buf))
+                    buf[offset:end] += tone[: end - offset]
+                    offset += int(sr * (dur + gap))
+
+                buf = audio._apply_reverb(buf, sr)
+                buf = audio._normalize(buf)
+                audio._play_buffer(buf, sr)
+
+        return play_ref, play_target, play_resolution, play_ref_and_target
 
     def _build_resolution_melody(self, target_midi: int) -> list[float]:
         """Build resolution melody from target note to do (tonic).
@@ -209,14 +236,14 @@ class NoteEngine(BaseEngine):
             octave_offset = random.randint(0, self.octave_range - 1)
             midi_note = 60 + semitone + 12 * octave_offset
             freq = mt.midi_to_freq(midi_note)
-            audio.play_tone(freq, 0.6)
+            audio.play_tone(freq, 0.4)
 
     def generate_round(self):
         """Override to track option->key mapping and add resolution playback."""
         from .base import Question
         keys = list(self.pool.keys())
         answer_key = random.choice(keys)
-        play_ref, play_target, play_resolution = self._generate_audio(answer_key)
+        play_ref, play_target, play_resolution, play_ref_and_target = self._generate_audio(answer_key)
 
         n = min(self.option_count, len(keys))
         option_keys = [answer_key]
@@ -231,4 +258,8 @@ class NoteEngine(BaseEngine):
         options = [self.pool[k] for k in option_keys]
         correct_answer = self.pool[answer_key]
 
-        return Question(options, correct_answer, play_ref, play_target, play_resolution)
+        return Question(
+            options, correct_answer, play_ref, play_target,
+            play_resolution=play_resolution,
+            play_ref_and_target=play_ref_and_target,
+        )

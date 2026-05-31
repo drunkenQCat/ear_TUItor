@@ -2,9 +2,15 @@
 
 import numpy as np
 import sounddevice as sd
+import threading
 
 SAMPLE_RATE = 44100
 REVERB_TAIL = 0.8
+
+# Recording state
+_recording_buffer = []
+_is_recording = False
+_record_thread = None
 
 
 def _adsr_envelope(
@@ -161,6 +167,213 @@ def _play_buffer(audio: np.ndarray, sr: int = SAMPLE_RATE) -> None:
     sd.wait()
 
 
+def record_voice(duration: float = 5.0) -> np.ndarray:
+    """Record voice from microphone for specified duration.
+
+    Args:
+        duration: Recording duration in seconds
+
+    Returns:
+        Recorded audio as numpy array
+    """
+    recording = sd.rec(
+        int(duration * SAMPLE_RATE),
+        samplerate=SAMPLE_RATE,
+        channels=1,
+        dtype='float32'
+    )
+    sd.wait()
+    return recording.flatten()
+
+
+def start_recording() -> None:
+    """Start recording from microphone (non-blocking)."""
+    sd.rec(
+        samplerate=SAMPLE_RATE,
+        channels=1,
+        dtype='float32'
+    )
+
+
+def stop_recording() -> np.ndarray | None:
+    """Stop recording and return recorded audio.
+
+    Returns:
+        Recorded audio as numpy array, or None if nothing was recorded.
+    """
+    sd.stop()
+    # Get the recorded data from sounddevice's internal buffer
+    # sounddevice doesn't expose this directly, so we use InputStream instead
+    return None
+
+
+class VoiceRecorder:
+    """Non-blocking voice recorder using InputStream.
+
+    Press and hold to record, release to stop.
+    """
+
+    def __init__(self, sr: int = SAMPLE_RATE):
+        self.sr = sr
+        self._stream = None
+        self._frames: list[np.ndarray] = []
+        self._recording = False
+
+    def start(self) -> None:
+        """Start recording (non-blocking)."""
+        if self._recording:
+            return
+        self._frames = []
+        self._recording = True
+        self._stream = sd.InputStream(
+            samplerate=self.sr,
+            channels=1,
+            dtype='float32',
+            callback=self._audio_callback,
+        )
+        self._stream.start()
+
+    def _audio_callback(self, indata, frames, time_info, status):
+        """Callback called by sounddevice for each audio block."""
+        if self._recording:
+            self._frames.append(indata.copy())
+
+    def stop(self) -> np.ndarray | None:
+        """Stop recording and return recorded audio.
+
+        Returns:
+            Recorded audio as numpy array, or None if nothing was recorded.
+        """
+        if not self._recording:
+            return None
+        self._recording = False
+        if self._stream is not None:
+            self._stream.stop()
+            self._stream.close()
+            self._stream = None
+
+        if not self._frames:
+            return None
+
+        audio_data = np.concatenate(self._frames, axis=0).flatten()
+        self._frames = []
+        return audio_data
+
+    @property
+    def is_recording(self) -> bool:
+        return self._recording
+
+
+# Global recorder instance
+_recorder = VoiceRecorder()
+
+
+def get_recorder() -> VoiceRecorder:
+    """Get the global voice recorder instance."""
+    return _recorder
+
+
+def detect_pitch(audio_data: np.ndarray, sr: int = SAMPLE_RATE) -> float | None:
+    """Detect the dominant pitch in audio using FFT autocorrelation.
+
+    Args:
+        audio_data: Audio samples as numpy array
+        sr: Sample rate
+
+    Returns:
+        Detected frequency in Hz, or None if no clear pitch found
+    """
+    if audio_data is None or len(audio_data) < sr * 0.1:
+        return None
+
+    # Use autocorrelation for pitch detection
+    # Trim silence from beginning
+    threshold = np.max(np.abs(audio_data)) * 0.1
+    start = 0
+    for i in range(len(audio_data)):
+        if abs(audio_data[i]) > threshold:
+            start = max(0, i - int(sr * 0.01))
+            break
+
+    # Use a window of ~0.5s for analysis
+    window_size = min(int(sr * 0.5), len(audio_data) - start)
+    if window_size < sr * 0.1:
+        return None
+
+    segment = audio_data[start:start + window_size]
+
+    # Apply window function to reduce spectral leakage
+    window = np.hanning(len(segment))
+    windowed = segment * window
+
+    # Autocorrelation
+    corr = np.correlate(windowed, windowed, mode='full')
+    corr = corr[len(corr) // 2:]
+
+    # Find first peak after initial decline (skip lag=0)
+    min_lag = int(sr / 1000)  # Max freq 1000Hz
+    max_lag = int(sr / 80)    # Min freq 80Hz
+
+    if max_lag >= len(corr):
+        return None
+
+    # Find the peak in the valid range
+    search_range = corr[min_lag:max_lag]
+    if len(search_range) == 0:
+        return None
+
+    peak_idx = np.argmax(search_range) + min_lag
+
+    # Check if peak is significant
+    if corr[peak_idx] < 0.3 * corr[0]:
+        return None
+
+    # Parabolic interpolation for sub-sample accuracy
+    if peak_idx > 0 and peak_idx < len(corr) - 1:
+        alpha = corr[peak_idx - 1]
+        beta = corr[peak_idx]
+        gamma = corr[peak_idx + 1]
+        if beta > alpha and beta > gamma:
+            shift = 0.5 * (alpha - gamma) / (alpha - 2 * beta + gamma)
+            peak_idx = peak_idx + shift
+
+    freq = sr / peak_idx
+    return freq
+
+
+def freq_to_note(freq: float) -> tuple[str, int, float]:
+    """Convert frequency to nearest note name, MIDI number, and cents deviation.
+
+    Returns:
+        (note_name, midi_number, cents_deviation)
+    """
+    if freq <= 0:
+        return ("?", 0, 0.0)
+
+    midi = 69 + 12 * np.log2(freq / 440.0)
+    midi_rounded = int(np.round(midi))
+    cents = (midi - midi_rounded) * 100
+
+    note_names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+    octave = midi_rounded // 12 - 1
+    note_idx = midi_rounded % 12
+    name = f"{note_names[note_idx]}{octave}"
+
+    return (name, midi_rounded, float(cents))
+
+
+def play_recording(recording: np.ndarray, sr: int = SAMPLE_RATE) -> None:
+    """Play back a recorded audio.
+    
+    Args:
+        recording: Audio data to play
+        sr: Sample rate
+    """
+    if recording is not None and len(recording) > 0:
+        sd.play(recording, sr)
+        sd.wait()
+
+
 # ──── Public API ────
 
 
@@ -220,6 +433,168 @@ def play_chord_progression(
 
     for i, freqs in enumerate(chords_freqs):
         offset = int(sr * step * i)
+        chord = _build_chord(freqs, chord_duration, sr)
+        end = min(offset + len(chord), total_samples)
+        buf[offset:end] += chord[: end - offset]
+
+    buf = _apply_reverb(buf, sr)
+    buf = _normalize(buf)
+    _play_buffer(buf, sr)
+
+
+def play_ref_then_target(
+    chords_freqs: list[list[float]],
+    target_freq: float,
+    chord_duration: float = 0.6,
+    chord_gap: float = 0.05,
+    target_duration: float = 0.8,
+    target_delay: float = 0.8,
+) -> None:
+    """Play reference chord progression, then a single target tone overlapping with
+    the reference's reverb tail. Single buffer, one reverb pass.
+    """
+    sr = SAMPLE_RATE
+
+    ref_step = chord_duration + chord_gap
+    ref_dry_duration = ref_step * (len(chords_freqs) - 1) + chord_duration
+    target_start = ref_dry_duration + target_delay
+
+    total_duration = target_start + target_duration + REVERB_TAIL
+    total_samples = int(sr * total_duration)
+    buf = np.zeros(total_samples)
+
+    for i, freqs in enumerate(chords_freqs):
+        offset = int(sr * ref_step * i)
+        chord = _build_chord(freqs, chord_duration, sr)
+        end = min(offset + len(chord), total_samples)
+        buf[offset:end] += chord[: end - offset]
+
+    target_offset = int(sr * target_start)
+    target_tone = _piano_tone(target_freq, target_duration, sr)
+    end = min(target_offset + len(target_tone), total_samples)
+    buf[target_offset:end] += target_tone[: end - target_offset]
+
+    buf = _apply_reverb(buf, sr)
+    buf = _normalize(buf)
+    _play_buffer(buf, sr)
+
+
+def play_ref_then_target_sequence(
+    chords_freqs: list[list[float]],
+    target_freqs: list[float],
+    chord_duration: float = 0.6,
+    chord_gap: float = 0.05,
+    target_note_duration: float = 0.4,
+    target_note_gap: float = 0.08,
+    target_delay: float = 0.8,
+) -> None:
+    """Play reference chord progression, then a sequence of target notes.
+    Single buffer, one reverb pass.
+    """
+    sr = SAMPLE_RATE
+
+    ref_step = chord_duration + chord_gap
+    ref_dry_duration = ref_step * (len(chords_freqs) - 1) + chord_duration
+
+    target_step = target_note_duration + target_note_gap
+    target_dry_duration = target_step * (len(target_freqs) - 1) + target_note_duration
+    target_start = ref_dry_duration + target_delay
+
+    total_duration = target_start + target_dry_duration + REVERB_TAIL
+    total_samples = int(sr * total_duration)
+    buf = np.zeros(total_samples)
+
+    # Render reference chords
+    for i, freqs in enumerate(chords_freqs):
+        offset = int(sr * ref_step * i)
+        chord = _build_chord(freqs, chord_duration, sr)
+        end = min(offset + len(chord), total_samples)
+        buf[offset:end] += chord[: end - offset]
+
+    # Render target sequence
+    for i, freq in enumerate(target_freqs):
+        offset = int(sr * (target_start + target_step * i))
+        tone = _piano_tone(freq, target_note_duration, sr)
+        end = min(offset + len(tone), total_samples)
+        buf[offset:end] += tone[: end - offset]
+
+    buf = _apply_reverb(buf, sr)
+    buf = _normalize(buf)
+    _play_buffer(buf, sr)
+
+
+def play_ref_then_target_chord(
+    chords_freqs: list[list[float]],
+    target_freqs: list[float],
+    chord_duration: float = 0.6,
+    chord_gap: float = 0.05,
+    target_chord_duration: float = 1.0,
+    target_delay: float = 0.8,
+) -> None:
+    """Play reference chord progression, then a target chord.
+    Single buffer, one reverb pass.
+    """
+    sr = SAMPLE_RATE
+
+    ref_step = chord_duration + chord_gap
+    ref_dry_duration = ref_step * (len(chords_freqs) - 1) + chord_duration
+    target_start = ref_dry_duration + target_delay
+
+    total_duration = target_start + target_chord_duration + REVERB_TAIL
+    total_samples = int(sr * total_duration)
+    buf = np.zeros(total_samples)
+
+    # Render reference chords
+    for i, freqs in enumerate(chords_freqs):
+        offset = int(sr * ref_step * i)
+        chord = _build_chord(freqs, chord_duration, sr)
+        end = min(offset + len(chord), total_samples)
+        buf[offset:end] += chord[: end - offset]
+
+    # Render target chord
+    target_offset = int(sr * target_start)
+    target_chord = _build_chord(target_freqs, target_chord_duration, sr)
+    end = min(target_offset + len(target_chord), total_samples)
+    buf[target_offset:end] += target_chord[: end - target_offset]
+
+    buf = _apply_reverb(buf, sr)
+    buf = _normalize(buf)
+    _play_buffer(buf, sr)
+
+
+def play_ref_then_target_progression(
+    ref_chords_freqs: list[list[float]],
+    target_chords_freqs: list[list[float]],
+    chord_duration: float = 0.6,
+    chord_gap: float = 0.05,
+    target_delay: float = 0.8,
+) -> None:
+    """Play reference chord progression, then a target chord progression.
+    Single buffer, one reverb pass.
+    """
+    sr = SAMPLE_RATE
+
+    ref_step = chord_duration + chord_gap
+    ref_dry_duration = ref_step * (len(ref_chords_freqs) - 1) + chord_duration
+
+    target_step = chord_duration + chord_gap
+    target_dry_duration = target_step * (len(target_chords_freqs) - 1) + chord_duration
+    target_start = ref_dry_duration + target_delay
+
+    total_duration = target_start + target_dry_duration + REVERB_TAIL
+    total_samples = int(sr * total_duration)
+    buf = np.zeros(total_samples)
+
+    # Render reference progression
+    for i, freqs in enumerate(ref_chords_freqs):
+        offset = int(sr * ref_step * i)
+        chord = _build_chord(freqs, chord_duration, sr)
+        end = min(offset + len(chord), total_samples)
+        buf[offset:end] += chord[: end - offset]
+
+    # Render target progression
+    for i, freqs in enumerate(target_chords_freqs):
+        offset = int(sr * (target_start + target_step * i))
         chord = _build_chord(freqs, chord_duration, sr)
         end = min(offset + len(chord), total_samples)
         buf[offset:end] += chord[: end - offset]
