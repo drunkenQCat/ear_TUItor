@@ -22,6 +22,7 @@ MODES = [
     ("scale", "🎼  Scale Training"),
     ("melody", "🎶  Melodic Direction"),
     ("cadence", "🔄  Cadence Training"),
+    ("dictation", "📝  Melodic Dictation"),
 ]
 
 
@@ -37,6 +38,7 @@ class MainMenuScreen(Screen):
         ("4", "select_mode_4", "Scale"),
         ("5", "select_mode_5", "Melody"),
         ("6", "select_mode_6", "Cadence"),
+        ("7", "select_mode_7", "Dictation"),
     ]
 
     CSS_PATH = Path(__file__).parent.parent / "styles" / "app.tcss"
@@ -48,7 +50,7 @@ class MainMenuScreen(Screen):
             yield Static("Train your musical ear", classes="subtitle")
             yield Static("")
 
-            yield Label("Mode (1-6 or ↑↓):")
+            yield Label("Mode (1-7 or ↑↓):")
             yield OptionList(
                 *[Option(m[1], id=m[0]) for m in MODES],
                 id="mode-list",
@@ -68,7 +70,7 @@ class MainMenuScreen(Screen):
 
             yield Static("")
             yield Static(
-                "[1-6] Select  [j/k/↑↓] Navigate  [h/l] Basic/Custom  [s/Enter] Start  [q] Quit",
+                "[1-7] Select  [j/k/↑↓] Navigate  [h/l] Basic/Custom  [s/Enter] Start  [q] Quit",
                 classes="shortcuts",
             )
         yield Footer()
@@ -116,6 +118,9 @@ class MainMenuScreen(Screen):
 
     def action_select_mode_6(self) -> None:
         self._select_mode(5)
+
+    def action_select_mode_7(self) -> None:
+        self._select_mode(6)
 
     def _select_mode(self, index: int) -> None:
         mode_list = self.query_one("#mode-list", OptionList)
@@ -167,17 +172,26 @@ class MainMenuScreen(Screen):
             include_keys=include_keys,
             key_root=config.get("key_root", 0),
             musical_mode=config.get("mode", "major"),
-            octave_range=config.get("octave_range", 1)
+            octave_range=config.get("octave_range", 1),
+            note_count=config.get("note_count", 4),
+            singing_mode=config.get("singing_mode", False)
         )
 
         # Set direction if applicable
         if hasattr(engine, "set_direction") and "direction" in config:
             engine.set_direction(config["direction"])
 
-        from .training import TrainingScreen
-        self.app.push_screen(
-            TrainingScreen(engine=engine, rounds=rounds, mode_key=mode_key)
-        )
+        # Route to appropriate screen
+        if mode_key == "dictation":
+            from .dictation import DictationScreen
+            self.app.push_screen(
+                DictationScreen(engine=engine, rounds=rounds, mode_key=mode_key)
+            )
+        else:
+            from .training import TrainingScreen
+            self.app.push_screen(
+                TrainingScreen(engine=engine, rounds=rounds, mode_key=mode_key)
+            )
 
     def _start_training(self) -> None:
         mode_list = self.query_one("#mode-list", OptionList)
@@ -201,10 +215,17 @@ class MainMenuScreen(Screen):
         if isinstance(engine, IntervalEngine):
             engine.set_direction(direction)
 
-        from .training import TrainingScreen
-        self.app.push_screen(
-            TrainingScreen(engine=engine, rounds=rounds, mode_key=mode_key)
-        )
+        # Route to appropriate screen
+        if mode_key == "dictation":
+            from .dictation import DictationScreen
+            self.app.push_screen(
+                DictationScreen(engine=engine, rounds=rounds, mode_key=mode_key)
+            )
+        else:
+            from .training import TrainingScreen
+            self.app.push_screen(
+                TrainingScreen(engine=engine, rounds=rounds, mode_key=mode_key)
+            )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "start-btn":
