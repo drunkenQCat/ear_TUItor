@@ -325,6 +325,8 @@ class TrainingScreen(Screen):
             from ... import audio
             recorder = audio.get_recorder()
             if not recorder.is_recording:
+                # Clear any previous recording state to prevent stale analysis
+                self._recording = None
                 recorder.start()
                 self._is_recording = True
                 self._set_status("🎤 Recording... (release V to stop)")
@@ -390,8 +392,9 @@ class TrainingScreen(Screen):
         if self.answered:
             self._next_round()
 
+    @work(thread=True, exclusive=True, group="audio")
     def _analyze_recording(self) -> None:
-        """Analyze the recorded audio for pitch detection."""
+        """Analyze the recorded audio for pitch detection (runs in background)."""
         if self._recording is None:
             return
 
@@ -402,7 +405,8 @@ class TrainingScreen(Screen):
                 and self.mode_key == "interval"):
             detected_freq = audio.detect_pitch(self._recording)
             if detected_freq is None:
-                self._set_status(
+                self.app.call_from_thread(
+                    self._set_status,
                     "🎤 Could not detect pitch. Try singing louder/clearer"
                 )
             else:
@@ -416,25 +420,32 @@ class TrainingScreen(Screen):
 
                 if detected_note_only == target_note_only:
                     # Correct answer in singing mode
-                    self._set_status(f"🎤 Detected: {detected_note_only} | Target: {target_note_only}\n  [green]✓ Correct![/]")
-                    self.answered = True
-                    # Only count correct answers in singing mode
-                    self.engine.total += 1
-                    self.engine.correct += 1
-                    self.score_bar.update_score(self.engine.correct, self.engine.total, True)
-                    # Play target note as confirmation, then auto-advance
-                    self._play_correct_and_advance()
+                    status = f"🎤 Detected: {detected_note_only} | Target: {target_note_only}\n  [green]✓ Correct![/]"
+                    self.app.call_from_thread(self._set_status, status)
+                    self.app.call_from_thread(self._mark_correct_and_advance)
                 else:
                     # Wrong answer in singing mode - don't count, let them retry
-                    self._set_status(
+                    status = (
                         f"🎤 Detected: {detected_note_only} | Target: {target_note_only}\n  "
                         f"[red]✗ Wrong note! You sang {detected_note_only}, expected {target_note_only}[/]\n"
                         f"  Hold [bold]V[/] to re-record, [bold]t[/] to play target"
                     )
+                    self.app.call_from_thread(self._set_status, status)
         else:
-            self._set_status(
+            self.app.call_from_thread(
+                self._set_status,
                 "✓ Recording saved! Press [bold]p[/] to play back"
             )
+
+    def _mark_correct_and_advance(self) -> None:
+        """Mark the answer as correct and trigger auto-advance (called from main thread)."""
+        self.answered = True
+        # Only count correct answers in singing mode
+        self.engine.total += 1
+        self.engine.correct += 1
+        self.score_bar.update_score(self.engine.correct, self.engine.total, True)
+        # Play target note as confirmation, then auto-advance
+        self._play_correct_and_advance()
 
     def _on_v_release_check(self) -> None:
         """Called by timer when V hasn't been pressed for 300ms - stop recording."""
@@ -445,6 +456,8 @@ class TrainingScreen(Screen):
             self._is_recording = False
             if recording_data is not None:
                 self._recording = recording_data
+                # Show analyzing status immediately, then analyze in background
+                self._set_status("🎤 Analyzing...")
                 self._analyze_recording()
 
     @work(thread=True, exclusive=True, group="audio")
