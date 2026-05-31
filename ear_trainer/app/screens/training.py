@@ -138,10 +138,15 @@ class TrainingScreen(Screen):
         task_label_widget = self.query_one("#task-label", Static)
         if is_singing:
             task_label_widget.update(f"🎤 Sing the target note")
+            # In singing mode, skip RadioSet setup entirely
+            self._set_status("Hold [bold]V[/] to record your singing")
+            # Play audio in background thread
+            self._play_ref_and_target()
+            return
         else:
             task_label_widget.update("")
 
-        # Update options
+        # Update options (only for non-singing modes)
         radio_set = self.query_one("#answer-options", RadioSet)
         for i, opt in enumerate(question.options):
             btn = self.query_one(f"#opt-{i+1}", RadioButton)
@@ -410,12 +415,22 @@ class TrainingScreen(Screen):
                 target_note_only = target_name.rstrip("0123456789")
 
                 if detected_note_only == target_note_only:
-                    accuracy = "[green]✓ Correct![/]"
+                    # Correct answer in singing mode
+                    self._set_status(f"🎤 Detected: {detected_note_only} | Target: {target_note_only}\n  [green]✓ Correct![/]")
+                    self.answered = True
+                    # Only count correct answers in singing mode
+                    self.engine.total += 1
+                    self.engine.correct += 1
+                    self.score_bar.update_score(self.engine.correct, self.engine.total, True)
+                    # Play target note as confirmation, then auto-advance
+                    self._play_correct_and_advance()
                 else:
-                    accuracy = f"[red]✗ Wrong note! You sang {detected_note_only}, expected {target_note_only}[/]"
-
-                status = f"🎤 Detected: {detected_note_only} | Target: {target_note_only}\n  {accuracy}\n  [bold]p[/] = play back, [bold]v[/] = re-record, [bold]t[/] = play target"
-                self._set_status(status)
+                    # Wrong answer in singing mode - don't count, let them retry
+                    self._set_status(
+                        f"🎤 Detected: {detected_note_only} | Target: {target_note_only}\n  "
+                        f"[red]✗ Wrong note! You sang {detected_note_only}, expected {target_note_only}[/]\n"
+                        f"  Hold [bold]V[/] to re-record, [bold]t[/] to play target"
+                    )
         else:
             self._set_status(
                 "✓ Recording saved! Press [bold]p[/] to play back"
@@ -431,6 +446,19 @@ class TrainingScreen(Screen):
             if recording_data is not None:
                 self._recording = recording_data
                 self._analyze_recording()
+
+    @work(thread=True, exclusive=True, group="audio")
+    def _play_correct_and_advance(self) -> None:
+        """Play target note as confirmation, then advance to next round."""
+        if self.current_question and self.current_question.target_freq is not None:
+            from ... import audio
+            # Play the target note
+            audio.play_tone(self.current_question.target_freq, 1.0)
+            # Wait a bit for the user to hear it
+            import time
+            time.sleep(1.2)
+            # Auto-advance to next round
+            self.app.call_from_thread(self._next_round)
 
     @work(thread=True, exclusive=True, group="audio")
     def action_play_target_note(self) -> None:
