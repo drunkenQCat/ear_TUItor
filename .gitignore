@@ -9,3 +9,10 @@ wheels/
 # Virtual environments
 .venv
 uv.lock
+
+# Internal planning / analysis docs (not for public repo)
+*_ANALYSIS.md
+*_LIBRARIES.md
+PROJECT_SUMMARY.md
+test_*.py
+benchmark_*.py
